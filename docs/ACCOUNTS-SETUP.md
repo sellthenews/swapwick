@@ -24,7 +24,7 @@ dostępne (Worker bez D1/KV albo stary Worker bez ścieżek `/auth` i `/sync`).
 - Prywatne dane konta (klucze `opencharts:…`, w tym rysunki) są w KV pod
   `data:<userId>`. Użytkownik B nie może odczytać danych użytkownika A —
   potwierdzają to testy `npm run worker:test`.
-- Istniejący proxy Yahoo i DEX zostaje bez zmian; ścieżki `/auth` i `/sync`
+- Istniejący proxy DEX zostaje bez zmian; ścieżki `/auth` i `/sync`
   dochodzą do tego samego Workera `opencharts-proxy`.
 
 ## 1. Zaloguj się do Cloudflare
@@ -195,7 +195,7 @@ Dwie osobne rzeczy w Cloudflare. Żadna nie wymaga zmiany callbacku GitHub/Googl
    - `swapwick.com/api*`
    - `www.swapwick.com/api*`
    Obie na skrypt `opencharts-proxy`. Gwiazdka jest potrzebna, bo ścieżki to
-   `/api/auth/…`, `/api/v8/…`, `/api/api/stock-live`.
+   `/api/auth/…`, `/api/sync`, `/api/dex/…`.
 4. Wdróż Workera (`npm run worker:deploy`) **zanim** zapiszesz trasy, inaczej
    `/api` odpowie starą wersją. Po wdrożeniu strona sama wykrywa JSON z
    `/api/auth/me` i przełącza się z `workers.dev`. Do tego momentu zostaje przy

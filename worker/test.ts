@@ -50,92 +50,36 @@ test('OPTIONS from the Pages origin gets CORS, other origins do not', async () =
   assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
 });
 
-test('non-GET, unknown paths and params are rejected', async () => {
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL', { method: 'POST', origin: PAGES }))).status, 405);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL', { method: 'PUT' }))).status, 405);
+test('non-GET and unknown paths are rejected, and the retired Yahoo, stock and quote routes are gone', async () => {
+  assert.equal((await handleRequest(req('/xaman/config', { method: 'POST', origin: PAGES }))).status, 405);
+  assert.equal((await handleRequest(req('/xaman/config', { method: 'PUT' }))).status, 405);
   assert.equal((await handleRequest(req('/open?url=https://example.com'))).status, 404);
-  assert.equal((await handleRequest(req('/v7/finance/quote?symbols=AAPL'))).status, 404);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL/foo'))).status, 404);
-  assert.equal((await handleRequest(req('/v8/finance/chart/THIS_SYMBOL_IS_WAY_TOO_LONG_FOR_US'))).status, 404);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&range=1y&foo=bar'))).status, 403);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&callback=alert'))).status, 403);
-  assert.equal((await handleRequest(req('/v1/finance/search?q=AAPL&newsCount=5'))).status, 403);
-  assert.equal((await handleRequest(req('/v1/finance/search?quotesCount=6'))).status, 403);
+  for (const gone of [
+    '/v8/finance/chart/AAPL?interval=1d&range=1y',
+    '/v1/finance/search?q=AAPL',
+    '/api/stock-live?symbol=AAPL&region=USA&interval=1D&prepost=0',
+    '/treasury/yields',
+    '/quotes/xrp',
+  ]) {
+    assert.equal((await handleRequest(req(gone, { origin: PAGES }))).status, 404, gone);
+  }
 });
 
-test('client cookies and headers are not forwarded upstream', async () => {
-  let forwarded: Headers | undefined;
-  const runtime = {
-    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-      forwarded = new Headers(init?.headers);
-      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const headers = new Headers({
-    Origin: PAGES,
-    Cookie: 'session=secret',
-    Authorization: 'Bearer stolen',
-    'X-Forwarded-For': '1.2.3.4',
-  });
-  const res = await handleRequest(new Request('https://opencharts-proxy.workers.dev/v8/finance/chart/AAPL?interval=1d&range=1y', { headers }), runtime);
-  assert.equal(res.status, 200);
-  assert.ok(forwarded);
-  assert.equal(forwarded.get('Cookie'), null);
-  assert.equal(forwarded.get('Authorization'), null);
-  assert.equal(forwarded.get('X-Forwarded-For'), null);
-  assert.ok(forwarded.get('User-Agent')?.startsWith('Swapwick/'));
-});
-
-test('GET chart/XRPN returns Yahoo data and Pages CORS', async () => {
-  const res = await handleRequest(req('/v8/finance/chart/XRPN?interval=1d&range=1y', { origin: PAGES }));
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('Access-Control-Allow-Origin'), PAGES);
-  assert.ok((res.headers.get('Cache-Control') ?? '').includes('max-age=60'));
-  const data = (await res.json()) as { chart?: { result?: Array<{ meta?: { symbol?: string }; timestamp?: number[] }> } };
-  const result = data.chart?.result?.[0];
-  assert.equal(result?.meta?.symbol, 'XRPN');
-  assert.ok((result?.timestamp?.length ?? 0) > 10);
-});
-
-test('non-JSON upstream is rejected and a burst from one IP is rate limited', async () => {
+test('a burst from one IP is rate limited', async () => {
   resetRateLimit();
-  const bad = await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&range=1d', { origin: PAGES }), {
-    fetch: async () => new Response('<html>nope</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
-  });
-  assert.equal(bad.status, 502);
-  const body = (await bad.json()) as { error?: string };
-  assert.match(body.error ?? '', /JSON/);
-
-  resetRateLimit();
-  const runtime = {
-    fetch: async () => new Response('{"ok":true}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
-  };
-  const burst = (path: string) => {
+  const burst = () => {
     const headers = new Headers({ Origin: PAGES, 'CF-Connecting-IP': '203.0.113.9' });
-    return new Request(`https://opencharts-proxy.workers.dev${path}`, { headers });
+    return new Request('https://opencharts-proxy.workers.dev/xaman/config', { headers });
   };
   for (let i = 0; i < 60; i++) {
-    const res = await handleRequest(burst('/v8/finance/chart/AAPL?interval=1d&range=1d'), runtime);
+    const res = await handleRequest(burst());
     assert.equal(res.status, 200);
   }
-  const blocked = await handleRequest(burst('/v8/finance/chart/AAPL?interval=1d&range=1d'), runtime);
+  const blocked = await handleRequest(burst());
   assert.equal(blocked.status, 429);
   assert.equal(blocked.headers.get('Access-Control-Allow-Origin'), PAGES);
   assert.equal(blocked.headers.get('Retry-After'), '60');
 });
-
-test('GET search for a GPW ticker returns quotes', async () => {
-  const res = await handleRequest(
-    req('/v1/finance/search?q=PKN.WA&quotesCount=6&newsCount=0', { origin: 'http://127.0.0.1:4173' }),
-    {},
-    { ALLOW_PREVIEW_ORIGINS: '1' } as Env,
-  );
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'http://127.0.0.1:4173');
-  const data = (await res.json()) as { quotes?: Array<{ symbol?: string; quoteType?: string }> };
-  assert.ok((data.quotes ?? []).some((q) => q.symbol === 'PKN.WA'));
-});
-
 
 test('DEX GeckoTerminal paths are allow-listed and cookies are not forwarded', async () => {
   let forwarded: { url?: string; headers?: Headers; method?: string } = {};
@@ -686,7 +630,7 @@ test('XRPL GeckoTerminal pool addresses with dots are allowed and list responses
 
 /* ---------- CoinGecko Demo key, shared cache, credit budget ---------- */
 
-import { beyondDemoHistory, buildXahauPairs, geckoPolicy, ledgerTtl, reserveCredit, resetBudgetForTests, stretchTtl, yahooTtl, DAILY_CREDITS, FINNHUB_DAILY, YAHOO_DAILY, type BudgetDb } from './market.ts';
+import { beyondDemoHistory, buildXahauPairs, geckoPolicy, ledgerTtl, reserveCredit, resetBudgetForTests, stretchTtl, DAILY_CREDITS, type BudgetDb } from './market.ts';
 import { resetGeckoStateForTests } from './index.ts';
 
 const FAKE_KEY = 'CG-test-key-not-real';
@@ -854,14 +798,6 @@ test('TTL tables follow the timeframe and stretch when credits run low', () => {
   assert.equal(stretchTtl(600, 0, false, true), 1200);
   assert.equal(stretchTtl(600, 0.9, true, false), 600);
 
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1m&range=7d')), 30);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=5m&range=60d')), 60);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1h&range=3mo')), 300);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1d&range=5y')), 300);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1d&range=5d')), 60);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1wk&range=max')), 900);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1d&range=5y&period2=1700000000')), 3600);
-
   assert.equal(ledgerTtl('server_info', [{}]), 10);
   assert.equal(ledgerTtl('amm_info', [{ ledger_index: 'validated' }]), 15);
   assert.equal(ledgerTtl('book_offers', [{ ledger_index: 95000000 }]), 3600);
@@ -1007,115 +943,6 @@ test('xahau pairs: every token vs XAH, USD and XRP, traded pairs first; xaman co
   assert.deepEqual(await bad.json(), { apiKey: null });
   const good = await handleRequest(req('/xaman/config'), {}, { XAMAN_API_KEY: '01234567-89ab-cdef-0123-456789abcdef' } as Env);
   assert.deepEqual(await good.json(), { apiKey: '01234567-89ab-cdef-0123-456789abcdef' });
-});
-
-function yahooChart(close = 1.5): string {
-  return JSON.stringify({
-    chart: {
-      result: [
-        {
-          timestamp: [1_700_000_000, 1_700_086_400],
-          indicators: { quote: [{ open: [1, 1.2], high: [2, 2.2], low: [0.8, 0.9], close: [1.1, close], volume: [10, 12] }] },
-        },
-      ],
-    },
-  });
-}
-
-test('stock-live: Finnhub when the secret is set, Yahoo when it is missing, no key in the body', async () => {
-  resetRateLimit();
-  const urls: string[] = [];
-  const key = 'finnhub-test-key-not-real';
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async (input: RequestInfo | URL) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.includes('finnhub.io')) {
-        return new Response(JSON.stringify({ c: 190.5, h: 191, l: 188, o: 189, t: 1_700_000_000 }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response(yahooChart(), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const withKey = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1D&prepost=0'), runtime, { FINNHUB_API_KEY: key } as Env);
-  assert.equal(withKey.status, 200);
-  assert.equal(withKey.headers.get('Cache-Control'), 'public, max-age=300');
-  const body = (await withKey.json()) as { source: string; candles: Array<{ close: number }>; base: string };
-  assert.equal(body.source, 'finnhub');
-  assert.equal(body.base, '1D');
-  assert.equal(body.candles.length, 1);
-  assert.equal(body.candles[0]!.close, 190.5);
-  assert.equal(JSON.stringify(body).includes(key), false);
-  assert.equal(urls.filter((u) => u.includes('finnhub.io')).length, 1);
-
-  resetRateLimit();
-  urls.length = 0;
-  const noKey = await handleRequest(
-    req('/api/stock-live?symbol=MSFT&region=EU&interval=1D&prepost=0'),
-    { cache: memoryCache(), fetch: runtime.fetch },
-    {} as Env,
-  );
-  const fallback = (await noKey.json()) as { source: string; candles: unknown[] };
-  assert.equal(noKey.status, 200);
-  assert.equal(fallback.source, 'yahoo');
-  assert.equal(fallback.candles.length, 1);
-  assert.equal(urls.some((u) => u.includes('finnhub.io')), false);
-  assert.ok(urls.some((u) => u.includes('finance.yahoo.com') && u.includes('MSFT')));
-});
-
-test('stock-live intraday caches 1m for 60s, aggregates 45m from 15m, and reads GPW from Stooq', async () => {
-  resetRateLimit();
-  const urls: string[] = [];
-  let hits = 0;
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async (input: RequestInfo | URL) => {
-      hits += 1;
-      const url = String(input);
-      urls.push(url);
-      if (url.includes('stooq')) {
-        return new Response('Date,Open,High,Low,Close,Volume\n2024-06-03,10,12,9,11,1000\n', {
-          status: 200,
-          headers: { 'Content-Type': 'text/csv' },
-        });
-      }
-      return new Response(yahooChart(), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const one = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1m&prepost=1'), runtime, {} as Env);
-  assert.equal(one.status, 200);
-  assert.equal(one.headers.get('Cache-Control'), 'public, max-age=60');
-  assert.ok(urls.some((u) => u.includes('interval=1m') && u.includes('includePrePost=true')));
-  const again = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1m&prepost=1'), runtime, {} as Env);
-  assert.equal(again.headers.get('X-Swapwick-Cache'), 'HIT');
-  assert.equal(hits, 1);
-
-  resetRateLimit();
-  urls.length = 0;
-  const fortyFive = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=45m&prepost=0'), { cache: memoryCache(), fetch: runtime.fetch }, {} as Env);
-  const body = (await fortyFive.json()) as { base: string; interval: string };
-  assert.equal(fortyFive.headers.get('Cache-Control'), 'public, max-age=300');
-  assert.equal(body.interval, '45m');
-  assert.equal(body.base, '15m');
-  assert.ok(urls.some((u) => u.includes('interval=15m')));
-
-  resetRateLimit();
-  urls.length = 0;
-  const pl = await handleRequest(req('/api/stock-live?symbol=cdr&region=PL&interval=5m&prepost=1'), { cache: memoryCache(), fetch: runtime.fetch }, { FINNHUB_API_KEY: 'should-not-be-used' } as Env);
-  const plBody = (await pl.json()) as { source: string; symbol: string; candles: Array<{ close: number }> };
-  assert.equal(pl.status, 200);
-  assert.equal(plBody.source, 'stooq');
-  assert.equal(plBody.symbol, 'CDR');
-  assert.equal(plBody.candles[0]!.close, 11);
-  assert.ok(urls.some((u) => u.includes('cdr.pl') && u.includes('i=5')));
-  assert.equal(urls.some((u) => u.includes('finnhub.io')), false);
-
-  resetRateLimit();
-  const bad = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=2m&prepost=0'), runtime, {} as Env);
-  assert.equal(bad.status, 400);
 });
 
 test('GitHub sign-in returns a one-time code and still works when the email list is not an array', async () => {
@@ -1295,53 +1122,6 @@ test('same-origin /api sets a first-party cookie and does not return the session
   } finally {
     globalThis.fetch = original;
   }
-});
-
-test('an exhausted Finnhub budget falls back to Yahoo and keeps the bar longer', async () => {
-  resetRateLimit();
-  resetBudgetForTests();
-  const day = `fh:${new Date().toISOString().slice(0, 10)}`;
-  const rows = new Map([[day, FINNHUB_DAILY]]);
-  const urls: string[] = [];
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async (input: RequestInfo | URL) => {
-      urls.push(String(input));
-      return new Response(
-        JSON.stringify({
-          chart: { result: [{ timestamp: [1_700_000_000], indicators: { quote: [{ open: [1], high: [2], low: [1], close: [1.5], volume: [3] }] } }] },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
-    },
-  };
-  const res = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1D&prepost=0'), runtime, {
-    FINNHUB_API_KEY: 'finnhub-test-key-not-real',
-    DB: fakeDb(rows) as unknown as Env['DB'],
-  } as Env);
-  const body = (await res.json()) as { source?: string };
-  assert.equal(res.status, 200);
-  assert.equal(body.source, 'yahoo');
-  assert.equal(urls.some((u) => u.includes('finnhub.io')), false);
-  assert.equal(res.headers.get('Cache-Control'), 'public, max-age=3600');
-});
-
-test('an exhausted Yahoo budget refuses a chart miss', async () => {
-  resetRateLimit();
-  resetBudgetForTests();
-  const day = `yh:${new Date().toISOString().slice(0, 10)}`;
-  const rows = new Map([[day, YAHOO_DAILY]]);
-  let hits = 0;
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async () => {
-      hits += 1;
-      return new Response('{"chart":{"result":[]}}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const res = await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&range=1y'), runtime, { DB: fakeDb(rows) as unknown as Env['DB'] } as Env);
-  assert.equal(res.status, 503);
-  assert.equal(hits, 0);
 });
 
 test('swapwick.com outside /api can be shielded, and /api is the Worker', async () => {

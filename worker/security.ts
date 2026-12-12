@@ -122,7 +122,7 @@ export function applyPageSecurityHeaders(headers: Headers): void {
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 }
 
-/** swapwick.com/api/auth/me → /auth/me. workers.dev paths are left alone, including /api/stock-live. */
+/** swapwick.com/api/auth/me → /auth/me. workers.dev paths are left alone. */
 export function unwrapSameOriginApi(request: Request): Request {
   const url = new URL(request.url);
   if (!isFirstPartyHost(url.hostname)) return request;

@@ -1,4 +1,4 @@
-# Swapwick Yahoo Finance proxy. No secrets and no account_id in the repo.
+# Swapwick data proxy (GeckoTerminal, XRPL and Xahau RPC, accounts). No secrets and no account_id in the repo.
 # After `npx wrangler login`, deploy from this directory with `npx wrangler deploy`.
 
 name = "opencharts-proxy"
@@ -9,9 +9,7 @@ compatibility_date = "2025-09-01"
 
 # Accounts and drawing sync (see docs/ACCOUNTS-SETUP.md).
 # Never commit secrets. Put SESSION_SECRET, GITHUB_CLIENT_SECRET,
-# GOOGLE_CLIENT_SECRET and FINNHUB_API_KEY with `wrangler secret put`
-# after wrangler login. Without FINNHUB_API_KEY, /api/stock-live uses Yahoo
-# for USA and EU daily bars.
+# and GOOGLE_CLIENT_SECRET with `wrangler secret put` after wrangler login.
 # Leave GITHUB_CLIENT_ID / GOOGLE_CLIENT_ID empty until the operator
 # registers those OAuth apps.
 

@@ -1,10 +1,7 @@
 # Swapwick data proxy (Cloudflare Worker)
 
-A narrow proxy in front of Yahoo Finance and optional DEX fallbacks. It is not
-an open proxy:
+A narrow proxy for the XRPL and Xahau DEX. It is not an open proxy:
 
-- Yahoo: only `GET /v8/finance/chart/{symbol}` and `GET /v1/finance/search`,
-  with allow-listed query parameters. Upstream responses must be JSON.
 - DEX / GeckoTerminal: only `GET /dex/gt/…` on an allow-listed path
   (`/search/pools`, `/networks/{network}`, `/networks/{network}/trending_pools`,
   `/networks/{network}/pools/{address}`, and
@@ -15,19 +12,6 @@ an open proxy:
   rejected with 403. Upstream hosts come from `src/config/ledger-nodes.ts`
   (XRPL: xrplcluster, honeycluster, s2, s1; Xahau: xahau.network).
   `account_tx` uses only the full-history nodes.
-
-- Stocks: `GET /api/stock-live?symbol=&region=USA|EU|PL&interval=&prepost=0|1`.
-  Daily bars use Finnhub when `FINNHUB_API_KEY` is set (`wrangler secret put FINNHUB_API_KEY`;
-  never in git). Without that secret, USA and EU daily bars come from Yahoo.
-  Intraday bars for USA and EU come from Yahoo (`includePrePost` follows `prepost`).
-  GPW bars come from Stooq, then Yahoo `.WA` if Stooq does not return CSV.
-  The shared cache keeps 1m–5m for 60 seconds and every other interval for 300 seconds.
-  Finnhub calls share the D1 `api_budget` table with CoinGecko (key `fh:YYYY-MM-DD`,
-  400/day and 8,000/month). Yahoo chart and stock calls use `yh:YYYY-MM-DD`
-  (8,000/day). CoinGecko keeps the original `YYYY-MM-DD` key. When the Finnhub
-  budget is spent the Worker uses Yahoo and stores that bar for at least an hour.
-  When the Yahoo budget is spent a cache miss returns 503. Cache hits do not
-  spend a credit. The token is never written into the response, the cache key, or an error.
 
 Client cookies and headers are never forwarded. Production CORS allows
 `https://swapwick.com`, `https://www.swapwick.com` and
@@ -66,11 +50,9 @@ A 404 from an older Worker is turned into a clear “proxy not updated yet” st
   OHLCV 1m 60 · 5m 60 (last bars) / 120 (full) · 15m 120 / 300 · 1h 300 / 600 ·
   4h 600 / 900 · 1D 600 / 1800; older pages (`before_timestamp`) 1 to 6 h;
   pool detail 120; pool lists 300; search 600.
-  Yahoo by interval: 1m 30 · 2m–5m 60 · 15m–30m 120 · 1h 300 · 1d 300 ·
-  1wk/1mo 900; ranges 1d/5d 60; older pages 3600.
   Ledger RPC reads: `server_info`/`ledger` 10, `amm_info`/`book_offers`/`account_info` 15,
   `account_tx` 60, requests pinned to a past ledger 3600. Errors are never cached.
-- Browsers only reuse live data for 30 s (DEX) or 60 s (Yahoo) so polling stays fresh.
+- Browsers only reuse live data for 30 s (DEX) so polling stays fresh.
 - Cache hits are not counted toward the 60 requests/min/IP limit.
 - Responses carry `X-Swapwick-Cache: HIT|MISS` and `X-Swapwick-Upstream: coingecko|geckoterminal`.
 - Data from CoinGecko must be credited: the site footer links to coingecko.com.
@@ -93,7 +75,6 @@ Optional live listen (also does not require `wrangler login` when used with
 
 ```bash
 npm run worker:dev
-# Yahoo:  curl 'http://127.0.0.1:8787/v8/finance/chart/XRPN?interval=1d&range=1y'
 # DEX:    curl -X POST http://127.0.0.1:8787/dex/rpc/xrpl \
 #            -H 'Content-Type: application/json' \
 #            -d '{"method":"amm_info","params":[{"amm_account":"rhWTXC2m2gGGA9WozUaoMm6kLAVPb1tcS3"}]}'

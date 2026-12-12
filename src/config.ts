@@ -5,7 +5,7 @@
 export const STOCKS_PROXY_UNCONFIGURED = 'Stock data proxy not configured yet';
 
 /**
- * Origin of the Swapwick Yahoo proxy Worker, without a trailing slash.
+ * Origin of the Swapwick proxy Worker, without a trailing slash.
  * Override at build time with `VITE_STOCKS_PROXY`. Tests may set
  * `opencharts:stocks-proxy` in localStorage (`off` clears it for the unconfigured-message test).
  */

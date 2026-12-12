@@ -33,8 +33,6 @@ export interface Env {
   OAUTH_CALLBACK_ORIGIN?: string;
   /** CoinGecko Demo API key, stored as a Worker secret. Never commit or log it. */
   COINGECKO_DEMO_KEY?: string;
-  /** Finnhub API token, stored as a Worker secret. Never commit or log it. */
-  FINNHUB_API_KEY?: string;
   /** Public Xaman (Xumm) API key, used as the OAuth2 client id in the browser. Never the API secret. */
   XAMAN_API_KEY?: string;
 }
