@@ -3,7 +3,7 @@
 
 /** Public landing notes. No account, no email list for sale: one row per note. */
 
-import type { AccountHelpers, Env } from './accounts';
+import type { Env, RouteHelpers } from './env';
 
 const CATEGORIES = new Set(['indicator', 'drawing', 'exchange', 'other']);
 const MESSAGE_MIN = 8;
@@ -43,13 +43,13 @@ async function rateKey(ip: string): Promise<string> {
   return `feedback:${hex.slice(0, 32)}`;
 }
 
-function jsonOk(helpers: AccountHelpers, body: unknown, status = 200): Response {
+function jsonOk(helpers: RouteHelpers, body: unknown, status = 200): Response {
   const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   helpers.applyCors(headers, helpers.origin);
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-export async function tryHandleFeedback(request: Request, env: Env | undefined, helpers: AccountHelpers): Promise<Response | null> {
+export async function tryHandleFeedback(request: Request, env: Env | undefined, helpers: RouteHelpers): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path !== '/feedback') return null;
   if (request.method !== 'POST') return helpers.jsonError(405, 'Method not allowed', helpers.origin);

@@ -4,8 +4,7 @@
 /**
  * Shared allow-lists and response headers.
  * Production CORS does not include localhost. A dev Worker may set
- * ALLOW_PREVIEW_ORIGINS=1. OAuth may only send the browser back to the
- * addresses below, even when APP_ORIGIN is missing or wrong.
+ * ALLOW_PREVIEW_ORIGINS=1.
  */
 
 import { ledgerConnectSources } from '../src/config/ledger-nodes';
@@ -26,15 +25,6 @@ export const PREVIEW_ORIGINS = new Set([
 ]);
 
 export const FIRST_PARTY_HOSTS = new Set(['swapwick.com', 'www.swapwick.com']);
-
-/** Callback registered on the GitHub and Google apps. Do not change it from the request host. */
-export const REGISTERED_OAUTH_ORIGIN = 'https://opencharts-proxy.opencharts.workers.dev';
-
-const APP_RETURNS = new Set([
-  'https://swapwick.com/',
-  'https://www.swapwick.com/',
-  'https://sellthenews.github.io/opencharts/',
-]);
 
 export interface PreviewEnv {
   ALLOW_PREVIEW_ORIGINS?: string;
@@ -59,27 +49,6 @@ export function isFirstPartyRequest(request: Request): boolean {
   return isFirstPartyHost(new URL(request.url).hostname);
 }
 
-/** Accept only the three site roots. Anything else, including a lookalike host, is dropped. */
-export function normalizeAppReturn(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return null;
-  }
-  if (url.username || url.password || url.origin !== url.origin.toLowerCase()) return null;
-  const path = url.pathname.replace(/\/+$/, '') || '/';
-  if (url.origin === 'https://swapwick.com' && path === '/') return 'https://swapwick.com/';
-  if (url.origin === 'https://www.swapwick.com' && path === '/') return 'https://www.swapwick.com/';
-  if (url.origin === 'https://sellthenews.github.io' && path === '/opencharts') return 'https://sellthenews.github.io/opencharts/';
-  return null;
-}
-
-export function allowedAppReturns(): readonly string[] {
-  return [...APP_RETURNS];
-}
-
 /**
  * JSON API responses. No scripts, no embedding. frame-ancestors is set here
  * because these responses are produced by the Worker, not by GitHub Pages.
@@ -97,7 +66,7 @@ export const PAGE_CSP = [
   "base-uri 'self'",
   "object-src 'none'",
   "frame-ancestors 'none'",
-  "form-action 'self' https://github.com https://accounts.google.com",
+  "form-action 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
@@ -122,7 +91,7 @@ export function applyPageSecurityHeaders(headers: Headers): void {
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 }
 
-/** swapwick.com/api/auth/me → /auth/me. workers.dev paths are left alone, including /api/stock-live. */
+/** swapwick.com/api/visits → /visits. workers.dev paths are left alone. */
 export function unwrapSameOriginApi(request: Request): Request {
   const url = new URL(request.url);
   if (!isFirstPartyHost(url.hostname)) return request;

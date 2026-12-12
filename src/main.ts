@@ -84,7 +84,6 @@ import { initWalletMenu } from './dex/wallets';
 import { initXappChrome, xappActive } from './dex/xapp';
 import { accountScope, setAccountScope } from './dex/account-scope';
 import { onXamanChange, onXappLedger, currentXappLedger } from './dex/xaman';
-import { installChangeTracking } from './sync';
 import { prepareApiBase } from './config';
 
 declare global {
@@ -133,8 +132,6 @@ void boot();
 
 async function boot(): Promise<void> {
   await prepareApiBase();
-
-installChangeTracking();
 
 initChartTimeZone();
 const PREPOST_KEY = 'opencharts:prepost';

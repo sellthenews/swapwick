@@ -74,32 +74,6 @@ export function stretchTtl(ttl: number, share: number, viaCoinGecko: boolean, ke
   return ttl;
 }
 
-const YAHOO_INTERVAL_TTL: Record<string, number> = {
-  '1m': 30,
-  '2m': 60,
-  '5m': 60,
-  '15m': 120,
-  '30m': 120,
-  '60m': 300,
-  '90m': 300,
-  '1h': 300,
-  '1d': 300,
-  '5d': 900,
-  '1wk': 900,
-  '1mo': 900,
-  '3mo': 900,
-};
-
-export function yahooTtl(url: URL): number {
-  if (url.pathname === '/v1/finance/search') return 300;
-  const interval = url.searchParams.get('interval') ?? '1d';
-  const range = url.searchParams.get('range') ?? '';
-  let ttl = YAHOO_INTERVAL_TTL[interval] ?? 60;
-  if (range === '1d' || range === '5d') ttl = Math.min(ttl, 60); // ticker quote and short views stay fresh
-  if (url.searchParams.has('period2')) ttl = Math.max(ttl, 3600); // older history page
-  return ttl;
-}
-
 /** Seconds a ledger JSON-RPC read may be reused. 0 means do not cache. */
 export function ledgerTtl(method: string, params: unknown): number {
   const p = (Array.isArray(params) ? params[0] : undefined) as Record<string, unknown> | undefined;
@@ -155,17 +129,10 @@ let tableReady: Promise<void> | null = null;
 const memory = new Map<string, number>();
 
 /** Separate counters share one D1 table. CoinGecko keeps the legacy YYYY-MM-DD key. */
-export type BudgetName = 'cg' | 'fh' | 'yh';
-
-export const FINNHUB_DAILY = 400;
-export const FINNHUB_MONTHLY = 8_000;
-export const YAHOO_DAILY = 8_000;
-export const YAHOO_MONTHLY = 200_000;
+export type BudgetName = 'cg';
 
 const BUDGETS: Record<BudgetName, { daily: number; monthly: number; memory: number }> = {
   cg: { daily: DAILY_CREDITS, monthly: MONTHLY_CREDITS, memory: 100 },
-  fh: { daily: FINNHUB_DAILY, monthly: FINNHUB_MONTHLY, memory: 50 },
-  yh: { daily: YAHOO_DAILY, monthly: YAHOO_MONTHLY, memory: 10_000 },
 };
 
 function budgetDay(name: BudgetName, now: Date): string {
@@ -205,8 +172,8 @@ async function ensureTable(db: BudgetDb): Promise<void> {
 
 /**
  * Counts one upstream call against today's and this month's budget.
- * `cg` is CoinGecko (low priority stops at half the day). `fh` is Finnhub.
- * `yh` is Yahoo. False means do not call that upstream; serve a longer cache or another source.
+ * `cg` is CoinGecko (low priority stops at half the day). False means do not call
+ * that upstream; serve a longer cache or another source.
  */
 export async function reserveCredit(
   db: BudgetDb | undefined,

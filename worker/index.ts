@@ -2,15 +2,13 @@
 // Copyright (C) 2026 Swapwick contributors
 
 /**
- * Swapwick proxy Worker: Yahoo Finance plus optional DEX fallbacks.
- * Yahoo: only GET/OPTIONS, only two Yahoo paths.
+ * Swapwick proxy Worker for the XRPL and Xahau DEX.
  * DEX: allow-listed GeckoTerminal GET paths and official XRPL / Xahau JSON-RPC
  * methods. Client cookies or headers are never forwarded upstream.
- * Accounts: /auth/* and /sync, only when D1 and KV bindings are configured.
  * Per-account data is private; cookies are HttpOnly and never forwarded.
  */
 
-import { tryHandleAccounts, type Env } from './accounts';
+import type { Env } from './env';
 import { tryHandleFeedback } from './feedback';
 import {
   CG_ONCHAIN_BASE,
@@ -26,9 +24,7 @@ import {
   reserveCredit,
   sha256Hex,
   stretchTtl,
-  yahooTtl,
 } from './market';
-import { loadStockCandles, parseStockLiveQuery, stockBaseInterval, stockCacheKey, stockLiveTtl } from './stock-live';
 import { XAHAU_NODES, XRPL_NODES } from '../src/config/ledger-nodes';
 import { applyApiSecurityHeaders, applyPageSecurityHeaders, isFirstPartyHost, isFirstPartyRequest, originAllowed, unwrapSameOriginApi } from './security';
 
@@ -36,26 +32,6 @@ export interface CorsCtx {
   env?: Env;
   allowAuthorization: boolean;
 }
-
-const UPSTREAMS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'] as const;
-
-const SYMBOL_RE = /^[A-Za-z0-9.^=-]{1,20}$/;
-const QUERY_RE = /^[A-Za-z0-9 .^=-]{1,40}$/;
-
-const CHART_PARAMS: Record<string, RegExp> = {
-  range: /^(1d|5d|1mo|3mo|6mo|1y|2y|5y|10y|ytd|max)$/,
-  interval: /^(1m|2m|5m|15m|30m|60m|90m|1h|1d|5d|1wk|1mo|3mo)$/,
-  period1: /^\d{1,12}$/,
-  period2: /^\d{1,12}$/,
-  includePrePost: /^(true|false|0|1)$/,
-  events: /^(div|split|div,split|split,div)$/,
-};
-
-const SEARCH_PARAMS: Record<string, RegExp> = {
-  q: QUERY_RE,
-  quotesCount: /^([1-9]|1[0-9]|2[0-4])$/,
-  newsCount: /^0$/,
-};
 
 const CACHE_TTL_S = 60;
 const UA = 'Swapwick/0.2 (https://swapwick.com/)';
@@ -126,73 +102,6 @@ function validateQuery(url: URL, allowed: Record<string, RegExp>): string | null
   return null;
 }
 
-function parseChartPath(pathname: string): string | null {
-  const match = /^\/v8\/finance\/chart\/([^/]+)$/.exec(pathname);
-  if (!match) return null;
-  let symbol = match[1] ?? '';
-  try {
-    symbol = decodeURIComponent(symbol);
-  } catch {
-    return null;
-  }
-  if (!SYMBOL_RE.test(symbol)) return null;
-  return symbol;
-}
-
-function buildUpstreamPath(url: URL, symbol: string | null): string {
-  if (symbol) {
-    const next = new URL(`/v8/finance/chart/${encodeURIComponent(symbol)}`, 'https://example.invalid');
-    url.searchParams.forEach((value, key) => next.searchParams.set(key, value));
-    return `${next.pathname}${next.search}`;
-  }
-  return `/v1/finance/search${url.search}`;
-}
-
-async function fetchUpstream(pathAndQuery: string, runtime: WorkerRuntime, ttl: number): Promise<Response> {
-  const doFetch = runtime.fetch ?? fetch;
-  let lastError: Error | null = null;
-  for (const base of UPSTREAMS) {
-    const yahooUrl = `${base}${pathAndQuery}`;
-    try {
-      const res = await doFetch(yahooUrl, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': UA,
-        },
-        cf: { cacheTtl: ttl, cacheEverything: true },
-      } as RequestInit);
-      if (res.status >= 500) {
-        lastError = new Error(`Upstream HTTP ${res.status}`);
-        continue;
-      }
-      return res;
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-    }
-  }
-  throw lastError ?? new Error('Upstream unavailable');
-}
-
-function asJsonResponse(upstream: Response, body: ArrayBuffer, ttl: number): Response | null {
-  const contentType = upstream.headers.get('Content-Type') || '';
-  if (contentType && !/json/i.test(contentType)) return null;
-  const text = new TextDecoder().decode(body);
-  try {
-    JSON.parse(text);
-  } catch {
-    return null;
-  }
-  return new Response(text, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': `public, max-age=${ttl}`,
-    },
-  });
-}
-
 /** Bytes of one upstream response. A Response cannot be cloned across Worker requests. */
 interface SharedResponse {
   body: ArrayBuffer;
@@ -243,34 +152,12 @@ async function cachePut(runtime: WorkerRuntime, keyUrl: string, res: Response): 
   else await put;
 }
 
-function capMaxAge(cacheControl: string, cap: number): string {
-  return cacheControl.replace(/max-age=(\d+)/, (_m, n: string) => `max-age=${Math.min(Number(n), cap)}`);
-}
-
 /**
  * Headers for the browser: the shared Cache API keeps the full TTL, but the browser only
  * reuses short-lived data for a short time so polling still sees fresh bars.
  */
-const YIELD_IDS = ['US2Y', 'US10Y', 'US30Y'] as const;
-const YIELD_HEADER: Record<(typeof YIELD_IDS)[number], string> = { US2Y: '2 Yr', US10Y: '10 Yr', US30Y: '30 Yr' };
-
-function parseYieldCsv(text: string): Record<string, Array<{ time: number; close: number }>> {
-  const lines = text.trim().split(/\r?\n/).filter(Boolean);
-  const header = (lines.shift() ?? '').split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-  const index = Object.fromEntries(YIELD_IDS.map((id) => [id, header.indexOf(YIELD_HEADER[id])]));
-  const series: Record<string, Array<{ time: number; close: number }>> = { US2Y: [], US10Y: [], US30Y: [] };
-  for (const line of lines) {
-    const cols = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-    const [month, day, year] = (cols[0] ?? '').split('/').map(Number);
-    if (!year || !month || !day) continue;
-    const time = Math.floor(Date.UTC(year, month - 1, day) / 1000);
-    for (const id of YIELD_IDS) {
-      const value = Number(cols[index[id] ?? -1]);
-      if (Number.isFinite(value)) series[id]!.push({ time, close: value });
-    }
-  }
-  for (const id of YIELD_IDS) series[id]!.sort((a, b) => a.time - b.time);
-  return series;
+function capMaxAge(cacheControl: string, cap: number): string {
+  return cacheControl.replace(/max-age=(\d+)/, (_m, n: string) => `max-age=${Math.min(Number(n), cap)}`);
 }
 
 const recentVisits = new Map<string, number>();
@@ -298,82 +185,6 @@ async function visitResponse(request: Request, env: Env | undefined, origin: str
   return new Response(JSON.stringify({ n }), { status: 200, headers });
 }
 
-async function xrpQuoteResponse(origin: string | null, ctx?: CorsCtx): Promise<Response> {
-  const cache = typeof caches !== 'undefined' ? caches.default : undefined;
-  const cacheKey = new Request('https://opencharts-proxy.cache/quotes/xrp');
-  const hit = cache ? await cache.match(cacheKey) : undefined;
-  if (hit) {
-    const headers = new Headers(hit.headers);
-    headers.set('X-Swapwick-Cache', 'HIT');
-    applyCors(headers, origin, ctx);
-    return new Response(hit.body, { status: 200, headers });
-  }
-  const read = async (url: string, pick: (data: unknown) => number): Promise<number | null> => {
-    try {
-      const res = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'Swapwick/0.2 (+https://swapwick.com)' } });
-      if (!res.ok) return null;
-      const value = pick(await res.json());
-      return Number.isFinite(value) ? value : null;
-    } catch {
-      return null;
-    }
-  };
-  const [kraken, binance, coinbase, bitstamp] = await Promise.all([
-    read('https://api.kraken.com/0/public/Ticker?pair=XRPUSD', (data) => {
-      const result = (data as { result?: Record<string, { c?: string[] }> }).result ?? {};
-      return Number(Object.values(result)[0]?.c?.[0]);
-    }),
-    read('https://api.binance.com/api/v3/ticker/price?symbol=XRPUSDT', (data) => Number((data as { price?: string }).price)),
-    read('https://api.exchange.coinbase.com/products/XRP-USD/ticker', (data) => Number((data as { price?: string }).price)),
-    read('https://www.bitstamp.net/api/v2/ticker/xrpusd/', (data) => Number((data as { last?: string }).last)),
-  ]);
-  const body = JSON.stringify({
-    quotes: [
-      { id: 'kraken', label: 'Kraken', pair: 'XRP/USD', last: kraken },
-      { id: 'binance', label: 'Binance', pair: 'XRP/USDT', last: binance },
-      { id: 'coinbase', label: 'Coinbase', pair: 'XRP/USD', last: coinbase },
-      { id: 'bitstamp', label: 'Bitstamp', pair: 'XRP/USD', last: bitstamp },
-    ],
-  });
-  const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=15' });
-  if (cache) await cache.put(cacheKey, new Response(body, { headers }));
-  applyCors(headers, origin, ctx);
-  headers.set('X-Swapwick-Cache', 'MISS');
-  return new Response(body, { status: 200, headers });
-}
-
-async function treasuryYieldResponse(origin: string | null, ctx?: CorsCtx): Promise<Response> {
-  const cache = typeof caches !== 'undefined' ? caches.default : undefined;
-  const cacheKey = new Request('https://opencharts-proxy.cache/treasury/yields');
-  const hit = cache ? await cache.match(cacheKey) : undefined;
-  if (hit) {
-    const headers = new Headers(hit.headers);
-    headers.set('X-Swapwick-Cache', 'HIT');
-    applyCors(headers, origin, ctx);
-    return new Response(hit.body, { status: 200, headers });
-  }
-  const year = new Date().getUTCFullYear();
-  const series: Record<string, Array<{ time: number; close: number }>> = { US2Y: [], US10Y: [], US30Y: [] };
-  for (const y of [year, year - 1]) {
-    const upstream = `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/${y}/all?type=daily_treasury_yield_curve&field_tdr_date_value=${y}&page&_format=csv`;
-    const res = await fetch(upstream, { headers: { Accept: 'text/csv,text/plain,*/*', 'User-Agent': 'Swapwick/0.2 (+https://swapwick.com)' } });
-    if (!res.ok) continue;
-    const parsed = parseYieldCsv(await res.text());
-    for (const id of YIELD_IDS) series[id]!.push(...parsed[id]!);
-  }
-  for (const id of YIELD_IDS) {
-    const seen = new Set<number>();
-    series[id] = series[id]!.filter((p) => (seen.has(p.time) ? false : (seen.add(p.time), true))).sort((a, b) => a.time - b.time);
-  }
-  if (!series.US10Y!.length) throw new Error('Treasury yield curve CSV was empty');
-  const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=21600' });
-  const body = JSON.stringify({ series, source: 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/' });
-  if (cache) await cache.put(cacheKey, new Response(body, { headers }));
-  applyCors(headers, origin, ctx);
-  headers.set('X-Swapwick-Cache', 'MISS');
-  return new Response(body, { status: 200, headers });
-}
-
 function marketResponse(result: MarketResult, origin: string | null, clientCap?: number, ctx?: CorsCtx): Response {
   const { res, hit } = result;
   const headers = new Headers();
@@ -391,23 +202,6 @@ function marketResponse(result: MarketResult, origin: string | null, clientCap?:
   headers.set('X-Swapwick-Cache', hit ? 'HIT' : 'MISS');
   applyCors(headers, origin, ctx);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-}
-
-async function cachedUpstream(pathAndQuery: string, ttl: number, runtime: WorkerRuntime, peeked = false): Promise<MarketResult> {
-  const cacheKeyUrl = `https://opencharts-proxy.cache${pathAndQuery}`;
-  if (!peeked) {
-    const hit = await cacheMatch(runtime, cacheKeyUrl);
-    if (hit) return { res: hit, hit: true };
-  }
-  const res = await dedupe(cacheKeyUrl, async () => {
-    const upstream = await fetchUpstream(pathAndQuery, runtime, ttl);
-    const body = await upstream.arrayBuffer();
-    const stored = asJsonResponse(upstream, body, ttl);
-    if (!stored) throw new Error('Upstream did not return JSON');
-    if (upstream.ok) await cachePut(runtime, cacheKeyUrl, stored.clone());
-    return stored;
-  });
-  return { res, hit: false };
 }
 
 const GT_BASE = 'https://api.geckoterminal.com/api/v2';
@@ -680,15 +474,6 @@ async function cachedLedger(call: RpcCall, runtime: WorkerRuntime, peeked = fals
   return { res, hit: false };
 }
 
-function stockLiveResponse(cached: Response, origin: string | null, hit: boolean, ctx?: CorsCtx): Response {
-  const headers = new Headers(cached.headers);
-  headers.set('Content-Type', 'application/json; charset=utf-8');
-  headers.set('X-Swapwick-Cache', hit ? 'HIT' : 'MISS');
-  headers.set('X-Swapwick-Upstream', 'stock-live');
-  applyCors(headers, origin, ctx);
-  return new Response(cached.body, { status: cached.status, headers });
-}
-
 function rpcResponse(result: MarketResult, origin: string | null, ctx?: CorsCtx): Response {
   const headers = new Headers();
   headers.set('Content-Type', result.res.headers.get('Content-Type') || 'application/json; charset=utf-8');
@@ -699,7 +484,7 @@ function rpcResponse(result: MarketResult, origin: string | null, ctx?: CorsCtx)
 }
 
 interface MarketRoute {
-  kind: 'yahoo' | 'gecko';
+  kind: 'gecko';
   pathAndQuery: string;
   ttl: number;
   clientCap: number | undefined;
@@ -708,24 +493,16 @@ interface MarketRoute {
 /** Resolve a cacheable GET route without touching the network. Null when invalid or not a market path. */
 function marketRoute(url: URL): MarketRoute | null {
   const gtPath = parseGtPath(url.pathname);
-  if (gtPath) {
-    if (validateQuery(url, GT_PARAMS)) return null;
-    const pathAndQuery = `${gtPath}${url.search}`;
-    const policy = geckoPolicy(pathAndQuery);
-    const live = policy.kind === 'ohlcv' || policy.kind === 'detail';
-    return { kind: 'gecko', pathAndQuery, ttl: policy.ttl, clientCap: live ? 30 : undefined };
-  }
-  const symbol = parseChartPath(url.pathname);
-  const isSearch = url.pathname === '/v1/finance/search';
-  if (!symbol && !isSearch) return null;
-  if (validateQuery(url, symbol ? CHART_PARAMS : SEARCH_PARAMS)) return null;
-  if (isSearch && !url.searchParams.get('q')) return null;
-  return { kind: 'yahoo', pathAndQuery: buildUpstreamPath(url, symbol), ttl: yahooTtl(url), clientCap: 60 };
+  if (!gtPath) return null;
+  if (validateQuery(url, GT_PARAMS)) return null;
+  const pathAndQuery = `${gtPath}${url.search}`;
+  const policy = geckoPolicy(pathAndQuery);
+  const live = policy.kind === 'ohlcv' || policy.kind === 'detail';
+  return { kind: 'gecko', pathAndQuery, ttl: policy.ttl, clientCap: live ? 30 : undefined };
 }
 
 async function peekRoute(route: MarketRoute, runtime: WorkerRuntime): Promise<Response | null> {
-  const keyUrl = route.kind === 'gecko' ? `https://opencharts-proxy.cache/dex/gt${route.pathAndQuery}` : `https://opencharts-proxy.cache${route.pathAndQuery}`;
-  return cacheMatch(runtime, keyUrl);
+  return cacheMatch(runtime, `https://opencharts-proxy.cache/dex/gt${route.pathAndQuery}`);
 }
 
 const XAHAU_PAIRS_KEY = 'https://opencharts-proxy.cache/dex/xahau/pairs/v1';
@@ -891,13 +668,6 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
       const hit = await peekRoute(route, runtime);
       if (hit) return marketResponse({ res: hit, hit: true }, origin, route.clientCap, ctx);
     }
-    if (url.pathname === '/api/stock-live') {
-      const parsed = parseStockLiveQuery(url);
-      if ('query' in parsed) {
-        const hit = await cacheMatch(runtime, stockCacheKey(parsed.query));
-        if (hit) return stockLiveResponse(hit, origin, true, ctx);
-      }
-    }
   } else if (request.method === 'POST' && rpcNet) {
     try {
       const parsed = parseRpcBody((await request.clone().json()) as { method?: unknown; params?: unknown }, rpcNet, origin, ctx);
@@ -920,14 +690,12 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
     return new Response(JSON.stringify({ error: 'Rate limit exceeded' }), { status: 429, headers });
   }
 
-  const accountHelpers = {
+  const routeHelpers = {
     origin,
     jsonError: (status: number, message: string, o: string | null) => jsonError(status, message, o, ctx),
     applyCors: (headers: Headers, o: string | null) => applyCors(headers, o, ctx),
   };
-  const accounts = await tryHandleAccounts(request, env, accountHelpers);
-  if (accounts) return accounts;
-  const feedback = await tryHandleFeedback(request, env, accountHelpers);
+  const feedback = await tryHandleFeedback(request, env, routeHelpers);
   if (feedback) return feedback;
 
   if (request.method === 'POST' && rpcNet) {
@@ -955,65 +723,12 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
     return jsonError(405, 'Method not allowed', origin, ctx);
   }
 
-  if (url.pathname === '/quotes/xrp' && request.method === 'GET') {
-    try {
-      return await xrpQuoteResponse(origin, ctx);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return jsonError(502, `XRP quotes: ${message}`, origin, ctx);
-    }
-  }
-
-  if (url.pathname === '/treasury/yields') {
-    try {
-      return await treasuryYieldResponse(origin, ctx);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return jsonError(502, `Treasury: ${message}`, origin, ctx);
-    }
-  }
-
   if (url.pathname === '/xaman/config') {
     const key = (env?.XAMAN_API_KEY ?? '').trim();
     const apiKey = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key) ? key : null;
     const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     applyCors(headers, origin, ctx);
     return new Response(JSON.stringify({ apiKey }), { status: 200, headers });
-  }
-
-  if (url.pathname === '/api/stock-live') {
-    const parsed = parseStockLiveQuery(url);
-    if ('error' in parsed) return jsonError(400, parsed.error, origin, ctx);
-    try {
-      let allowFinnhub = true;
-      let ttl = stockLiveTtl(parsed.query.interval);
-      const daily = stockBaseInterval(parsed.query.interval) === '1D';
-      const wantsFinnhub = daily && parsed.query.region !== 'PL' && !parsed.query.symbol.includes('.') && Boolean((env?.FINNHUB_API_KEY ?? '').trim());
-      if (wantsFinnhub) {
-        const reservation = await reserveCredit(env?.DB, 'high', new Date(), runtime.waitUntil, 'fh');
-        if (!reservation.ok) {
-          allowFinnhub = false;
-          ttl = Math.max(ttl * 4, 3600);
-        } else ttl = stretchTtl(ttl, reservation.share, true, true);
-      }
-      const usesYahoo = parsed.query.region !== 'PL' && (!wantsFinnhub || !allowFinnhub);
-      if (usesYahoo) {
-        const reservation = await reserveCredit(env?.DB, 'high', new Date(), runtime.waitUntil, 'yh');
-        if (!reservation.ok) return jsonError(503, 'Market data budget exhausted', origin, ctx);
-        ttl = Math.max(ttl, stretchTtl(stockLiveTtl(parsed.query.interval), reservation.share, true, true));
-      }
-      const body = await loadStockCandles(parsed.query, env, runtime.fetch ?? fetch, { allowFinnhub });
-      const headers = new Headers({
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': `public, max-age=${ttl}`,
-      });
-      const stored = new Response(JSON.stringify(body), { status: 200, headers });
-      await cachePut(runtime, stockCacheKey(parsed.query), stored.clone());
-      return stockLiveResponse(stored, origin, false, ctx);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return jsonError(502, `Stock data: ${message}`, origin, ctx);
-    }
   }
 
   if (url.pathname === '/dex/xrpl/tokens') {
@@ -1047,33 +762,7 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
     }
   }
 
-  const symbol = parseChartPath(url.pathname);
-  const isSearch = url.pathname === '/v1/finance/search';
-
-  if (!symbol && !isSearch) {
-    return jsonError(404, 'Not found', origin, ctx);
-  }
-
-  if (symbol) {
-    const invalid = validateQuery(url, CHART_PARAMS);
-    if (invalid) return jsonError(403, invalid, origin, ctx);
-  } else {
-    const invalid = validateQuery(url, SEARCH_PARAMS);
-    if (invalid) return jsonError(403, invalid, origin, ctx);
-    const q = url.searchParams.get('q') ?? '';
-    if (!q) return jsonError(403, 'Missing q', origin, ctx);
-  }
-
-  if (!route) return jsonError(404, 'Not found', origin, ctx);
-  try {
-    const yh = await reserveCredit(env?.DB, 'high', new Date(), runtime.waitUntil, 'yh');
-    if (!yh.ok) return jsonError(503, 'Market data budget exhausted', origin, ctx);
-    const ttl = stretchTtl(route.ttl, yh.share, true, true);
-    return marketResponse(await cachedUpstream(route.pathAndQuery, ttl, runtime, true), origin, route.clientCap, ctx);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return jsonError(502, `Proxy error: ${message}`, origin, ctx);
-  }
+  return jsonError(404, 'Not found', origin, ctx);
 }
 
 function isSupportPath(pathname: string): boolean {

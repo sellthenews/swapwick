@@ -4,7 +4,7 @@ Ten przewodnik jest dla Mateusza. Na środowisku, w którym przygotowano te plik
 
 Aplikacja to opakowanie live site [https://swapwick.com/](https://swapwick.com/) jako [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity) przez oficjalne [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap). Najpierw poczekaj, aż PWA z tej gałęzi będzie już opublikowana (manifest, ikony 512 px, service worker).
 
-Logowanie GitHub i Google jest tym samym przepływem co na stronie. Nie dodawaj osobnego callbacku Androida ani klienta OAuth w manifeście TWA. Callback zostaje `https://opencharts-proxy.opencharts.workers.dev/auth/github/callback`, a powrót do aplikacji to `https://swapwick.com/`.
+Aplikacja nie ma logowania ani kont, więc nie trzeba konfigurować OAuth w manifeście TWA.
 
 ## 1. JDK 17
 

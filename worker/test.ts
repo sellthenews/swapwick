@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handleRequest, resetRateLimit } from './index.ts';
-import { ACCOUNTS_UNCONFIGURED, PBKDF2_ITERS, SESSION_COOKIE, hashPassword, type Env } from './accounts.ts';
+import type { Env } from './env.ts';
 
 const PAGES = 'https://sellthenews.github.io';
 const OTHER = 'https://evil.example';
@@ -50,92 +50,41 @@ test('OPTIONS from the Pages origin gets CORS, other origins do not', async () =
   assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
 });
 
-test('non-GET, unknown paths and params are rejected', async () => {
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL', { method: 'POST', origin: PAGES }))).status, 405);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL', { method: 'PUT' }))).status, 405);
+test('non-GET and unknown paths are rejected, and the retired Yahoo, stock, quote and account routes are gone', async () => {
+  assert.equal((await handleRequest(req('/xaman/config', { method: 'POST', origin: PAGES }))).status, 405);
+  assert.equal((await handleRequest(req('/xaman/config', { method: 'PUT' }))).status, 405);
   assert.equal((await handleRequest(req('/open?url=https://example.com'))).status, 404);
-  assert.equal((await handleRequest(req('/v7/finance/quote?symbols=AAPL'))).status, 404);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL/foo'))).status, 404);
-  assert.equal((await handleRequest(req('/v8/finance/chart/THIS_SYMBOL_IS_WAY_TOO_LONG_FOR_US'))).status, 404);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&range=1y&foo=bar'))).status, 403);
-  assert.equal((await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&callback=alert'))).status, 403);
-  assert.equal((await handleRequest(req('/v1/finance/search?q=AAPL&newsCount=5'))).status, 403);
-  assert.equal((await handleRequest(req('/v1/finance/search?quotesCount=6'))).status, 403);
+  for (const gone of [
+    '/v8/finance/chart/AAPL?interval=1d&range=1y',
+    '/v1/finance/search?q=AAPL',
+    '/api/stock-live?symbol=AAPL&region=USA&interval=1D&prepost=0',
+    '/treasury/yields',
+    '/quotes/xrp',
+    '/auth/me',
+    '/auth/login',
+    '/auth/github',
+    '/auth/count',
+    '/sync',
+  ]) {
+    assert.equal((await handleRequest(req(gone, { origin: PAGES }))).status, 404, gone);
+  }
 });
 
-test('client cookies and headers are not forwarded upstream', async () => {
-  let forwarded: Headers | undefined;
-  const runtime = {
-    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-      forwarded = new Headers(init?.headers);
-      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const headers = new Headers({
-    Origin: PAGES,
-    Cookie: 'session=secret',
-    Authorization: 'Bearer stolen',
-    'X-Forwarded-For': '1.2.3.4',
-  });
-  const res = await handleRequest(new Request('https://opencharts-proxy.workers.dev/v8/finance/chart/AAPL?interval=1d&range=1y', { headers }), runtime);
-  assert.equal(res.status, 200);
-  assert.ok(forwarded);
-  assert.equal(forwarded.get('Cookie'), null);
-  assert.equal(forwarded.get('Authorization'), null);
-  assert.equal(forwarded.get('X-Forwarded-For'), null);
-  assert.ok(forwarded.get('User-Agent')?.startsWith('Swapwick/'));
-});
-
-test('GET chart/XRPN returns Yahoo data and Pages CORS', async () => {
-  const res = await handleRequest(req('/v8/finance/chart/XRPN?interval=1d&range=1y', { origin: PAGES }));
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('Access-Control-Allow-Origin'), PAGES);
-  assert.ok((res.headers.get('Cache-Control') ?? '').includes('max-age=60'));
-  const data = (await res.json()) as { chart?: { result?: Array<{ meta?: { symbol?: string }; timestamp?: number[] }> } };
-  const result = data.chart?.result?.[0];
-  assert.equal(result?.meta?.symbol, 'XRPN');
-  assert.ok((result?.timestamp?.length ?? 0) > 10);
-});
-
-test('non-JSON upstream is rejected and a burst from one IP is rate limited', async () => {
+test('a burst from one IP is rate limited', async () => {
   resetRateLimit();
-  const bad = await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&range=1d', { origin: PAGES }), {
-    fetch: async () => new Response('<html>nope</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
-  });
-  assert.equal(bad.status, 502);
-  const body = (await bad.json()) as { error?: string };
-  assert.match(body.error ?? '', /JSON/);
-
-  resetRateLimit();
-  const runtime = {
-    fetch: async () => new Response('{"ok":true}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
-  };
-  const burst = (path: string) => {
+  const burst = () => {
     const headers = new Headers({ Origin: PAGES, 'CF-Connecting-IP': '203.0.113.9' });
-    return new Request(`https://opencharts-proxy.workers.dev${path}`, { headers });
+    return new Request('https://opencharts-proxy.workers.dev/xaman/config', { headers });
   };
   for (let i = 0; i < 60; i++) {
-    const res = await handleRequest(burst('/v8/finance/chart/AAPL?interval=1d&range=1d'), runtime);
+    const res = await handleRequest(burst());
     assert.equal(res.status, 200);
   }
-  const blocked = await handleRequest(burst('/v8/finance/chart/AAPL?interval=1d&range=1d'), runtime);
+  const blocked = await handleRequest(burst());
   assert.equal(blocked.status, 429);
   assert.equal(blocked.headers.get('Access-Control-Allow-Origin'), PAGES);
   assert.equal(blocked.headers.get('Retry-After'), '60');
 });
-
-test('GET search for a GPW ticker returns quotes', async () => {
-  const res = await handleRequest(
-    req('/v1/finance/search?q=PKN.WA&quotesCount=6&newsCount=0', { origin: 'http://127.0.0.1:4173' }),
-    {},
-    { ALLOW_PREVIEW_ORIGINS: '1' } as Env,
-  );
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('Access-Control-Allow-Origin'), 'http://127.0.0.1:4173');
-  const data = (await res.json()) as { quotes?: Array<{ symbol?: string; quoteType?: string }> };
-  assert.ok((data.quotes ?? []).some((q) => q.symbol === 'PKN.WA'));
-});
-
 
 test('DEX GeckoTerminal paths are allow-listed and cookies are not forwarded', async () => {
   let forwarded: { url?: string; headers?: Headers; method?: string } = {};
@@ -321,18 +270,6 @@ class MemoryKV {
   }
 }
 
-interface UserRec {
-  id: string;
-  email: string | null;
-  password_hash: string | null;
-  password_salt: string | null;
-  password_iters: number | null;
-  github_id: string | null;
-  google_id: string | null;
-  display_name: string | null;
-  created_at: number;
-}
-
 interface FeedbackRec {
   id: string;
   created_at: number;
@@ -342,7 +279,6 @@ interface FeedbackRec {
 }
 
 class MemoryD1 {
-  users: UserRec[] = [];
   feedback: FeedbackRec[] = [];
   prepare(sql: string) {
     const db = this;
@@ -363,7 +299,7 @@ class MemoryD1 {
     };
     return stmt;
   }
-  query(sql: string, bound: unknown[]): UserRec[] {
+  query(sql: string, bound: unknown[]): unknown[] {
     const s = sql.replace(/\s+/g, ' ').trim();
     if (s.startsWith('CREATE TABLE') || s.startsWith('CREATE INDEX')) return [];
     if (s.startsWith('INSERT INTO feedback')) {
@@ -376,64 +312,12 @@ class MemoryD1 {
       });
       return [];
     }
-    if (s.startsWith('SELECT COUNT(*) AS n FROM users')) {
-      return [{ n: this.users.length } as unknown as UserRec];
-    }
-    if (s.startsWith('SELECT * FROM users WHERE')) {
-      const col = /WHERE (\w+) = \?/.exec(s)?.[1];
-      const value = bound[0];
-      return this.users.filter((u) => (u as unknown as Record<string, unknown>)[col!] === value);
-    }
-    if (s.startsWith('INSERT INTO users')) {
-      const email = bound[1] as string | null;
-      if (email && this.users.some((u) => u.email === email)) throw new Error('UNIQUE');
-      const github = bound[5] as string | null;
-      if (github && this.users.some((u) => u.github_id === github)) throw new Error('UNIQUE');
-      const google = bound[6] as string | null;
-      if (google && this.users.some((u) => u.google_id === google)) throw new Error('UNIQUE');
-      this.users.push({
-        id: String(bound[0]),
-        email,
-        password_hash: bound[2] as string | null,
-        password_salt: bound[3] as string | null,
-        password_iters: bound[4] as number | null,
-        github_id: github,
-        google_id: google,
-        display_name: bound[7] as string | null,
-        created_at: Number(bound[8]),
-      });
-      return [];
-    }
-    if (s.startsWith('UPDATE users SET')) {
-      const id = String(bound[bound.length - 1]);
-      const user = this.users.find((u) => u.id === id);
-      if (!user) return [];
-      if (s.includes('password_hash')) {
-        user.password_hash = String(bound[0]);
-        user.password_iters = Number(bound[1]);
-      } else if (s.includes('github_id')) {
-        user.github_id = String(bound[0]);
-        user.email = user.email ?? (bound[1] as string | null);
-        user.display_name = (bound[2] as string | null) ?? user.display_name;
-      } else if (s.includes('google_id')) {
-        user.google_id = String(bound[0]);
-        user.email = user.email ?? (bound[1] as string | null);
-        user.display_name = (bound[2] as string | null) ?? user.display_name;
-      }
-      return [];
-    }
     throw new Error(`Unsupported SQL in test D1: ${s}`);
   }
 }
 
 function testEnv(): Env {
   return { DB: new MemoryD1() as unknown as D1Database, ACCOUNTS: new MemoryKV() as unknown as KVNamespace };
-}
-
-function cookieFrom(res: Response): string | null {
-  const raw = res.headers.get('Set-Cookie') ?? '';
-  const match = new RegExp(`${SESSION_COOKIE}=([^;]+)`).exec(raw);
-  return match ? `${SESSION_COOKIE}=${match[1]}` : null;
 }
 
 function authReq(path: string, init: RequestInit & { origin?: string } = {}): Request {
@@ -446,27 +330,6 @@ function authReq(path: string, init: RequestInit & { origin?: string } = {}): Re
     body: init.body,
   });
 }
-
-test('public account count needs no session and stays 503 until accounts are configured', async () => {
-  const missing = await handleRequest(authReq('/auth/count', { origin: PAGES }));
-  assert.equal(missing.status, 503);
-  const env = testEnv();
-  const empty = await handleRequest(authReq('/auth/count', { origin: PAGES }), {}, env);
-  assert.equal(empty.status, 200);
-  assert.equal(((await empty.json()) as { n: number }).n, 0);
-  const created = await handleRequest(
-    authReq('/auth/register', {
-      method: 'POST',
-      origin: PAGES,
-      body: JSON.stringify({ email: 'count@example.com', password: 'correct-horse' }),
-    }),
-    {},
-    env,
-  );
-  assert.equal(created.status, 201);
-  const one = await handleRequest(authReq('/auth/count', { origin: PAGES }), {}, env);
-  assert.equal(((await one.json()) as { n: number }).n, 1);
-});
 
 test('landing feedback stores a note, hides the honeypot, and limits one IP', async () => {
   const missing = await handleRequest(
@@ -540,119 +403,6 @@ test('landing feedback stores a note, hides the honeypot, and limits one IP', as
   assert.equal(db.feedback.length, 6);
 });
 
-test('accounts return 503 until D1 and KV bindings are configured', async () => {
-  const res = await handleRequest(authReq('/auth/me', { origin: PAGES }));
-  assert.equal(res.status, 503);
-  const body = (await res.json()) as { error?: string };
-  assert.equal(body.error, ACCOUNTS_UNCONFIGURED);
-});
-
-test('email signup sets an HttpOnly session cookie and hashes the password with PBKDF2', async () => {
-  const env = testEnv();
-  const res = await handleRequest(
-    authReq('/auth/register', {
-      method: 'POST',
-      origin: PAGES,
-      body: JSON.stringify({ email: 'Ada@Example.com', password: 'correct-horse' }),
-    }),
-    {},
-    env,
-  );
-  assert.equal(res.status, 201);
-  const setCookie = res.headers.get('Set-Cookie') ?? '';
-  assert.match(setCookie, new RegExp(`${SESSION_COOKIE}=[0-9a-f]+`, 'i'));
-  assert.match(setCookie, /HttpOnly/i);
-  assert.match(setCookie, /Secure/i);
-  assert.match(setCookie, /SameSite=None/i);
-  assert.doesNotMatch(setCookie, /correct-horse/);
-  const body = (await res.json()) as { user?: { email?: string; providers?: string[] } };
-  assert.equal(body.user?.email, 'ada@example.com');
-  assert.deepEqual(body.user?.providers, ['password']);
-
-  const db = env.DB as unknown as MemoryD1;
-  assert.equal(db.users.length, 1);
-  assert.notEqual(db.users[0]!.password_hash, 'correct-horse');
-  assert.equal(db.users[0]!.password_iters, PBKDF2_ITERS);
-  assert.ok((db.users[0]!.password_salt ?? '').length >= 16);
-  assert.doesNotMatch(JSON.stringify(db.users[0]), /correct-horse/);
-});
-
-test('user B cannot read or overwrite user A drawings', async () => {
-  const env = testEnv();
-  const origin = { origin: PAGES };
-  const a = await handleRequest(
-    authReq('/auth/register', { method: 'POST', ...origin, body: JSON.stringify({ email: 'a@example.com', password: 'password-a' }) }),
-    {},
-    env,
-  );
-  const b = await handleRequest(
-    authReq('/auth/register', { method: 'POST', ...origin, body: JSON.stringify({ email: 'b@example.com', password: 'password-b' }) }),
-    {},
-    env,
-  );
-  assert.equal(a.status, 201);
-  assert.equal(b.status, 201);
-  const cookieA = cookieFrom(a);
-  const cookieB = cookieFrom(b);
-  assert.ok(cookieA && cookieB);
-
-  const payload = { data: { 'opencharts:drawings:kraken:XRPUSD': '[{"id":"secret-of-a"}]' } };
-  const putA = await handleRequest(
-    authReq('/sync', { method: 'PUT', ...origin, headers: { Cookie: cookieA, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
-    {},
-    env,
-  );
-  assert.equal(putA.status, 200);
-
-  const getB = await handleRequest(authReq('/sync', { ...origin, headers: { Cookie: cookieB } }), {}, env);
-  assert.equal(getB.status, 200);
-  const bodyB = (await getB.json()) as { data?: Record<string, string> };
-  assert.deepEqual(bodyB.data, {});
-  assert.ok(!JSON.stringify(bodyB).includes('secret-of-a'));
-
-  const getA = await handleRequest(authReq('/sync', { ...origin, headers: { Cookie: cookieA } }), {}, env);
-  const bodyA = (await getA.json()) as { data?: Record<string, string> };
-  assert.equal(bodyA.data?.['opencharts:drawings:kraken:XRPUSD'], '[{"id":"secret-of-a"}]');
-
-  const overwrite = await handleRequest(
-    authReq('/sync', {
-      method: 'PUT',
-      ...origin,
-      headers: { Cookie: cookieB, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: { 'opencharts:drawings:kraken:XRPUSD': '[{"id":"from-b"}]' } }),
-    }),
-    {},
-    env,
-  );
-  assert.equal(overwrite.status, 200);
-  const stillA = await handleRequest(authReq('/sync', { ...origin, headers: { Cookie: cookieA } }), {}, env);
-  const stillABody = (await stillA.json()) as { data?: Record<string, string> };
-  assert.equal(stillABody.data?.['opencharts:drawings:kraken:XRPUSD'], '[{"id":"secret-of-a"}]');
-
-  const noCookie = await handleRequest(authReq('/sync', { ...origin }), {}, env);
-  assert.equal(noCookie.status, 401);
-
-  const wrong = await handleRequest(
-    authReq('/auth/login', { method: 'POST', ...origin, body: JSON.stringify({ email: 'a@example.com', password: 'wrong-password' }) }),
-    {},
-    env,
-  );
-  assert.equal(wrong.status, 401);
-  assert.equal((wrong.headers.get('Set-Cookie') ?? '').includes(SESSION_COOKIE + '='), false);
-
-  const login = await handleRequest(
-    authReq('/auth/login', { method: 'POST', ...origin, body: JSON.stringify({ email: 'a@example.com', password: 'password-a' }) }),
-    {},
-    env,
-  );
-  assert.equal(login.status, 200);
-  const cookieLogin = cookieFrom(login);
-  assert.ok(cookieLogin);
-  const me = await handleRequest(authReq('/auth/me', { ...origin, headers: { Cookie: cookieLogin } }), {}, env);
-  const meBody = (await me.json()) as { user?: { email?: string } };
-  assert.equal(meBody.user?.email, 'a@example.com');
-});
-
 
 test('XRPL GeckoTerminal pool addresses with dots are allowed and list responses are cached', async () => {
   let hits = 0;
@@ -686,7 +436,7 @@ test('XRPL GeckoTerminal pool addresses with dots are allowed and list responses
 
 /* ---------- CoinGecko Demo key, shared cache, credit budget ---------- */
 
-import { beyondDemoHistory, buildXahauPairs, geckoPolicy, ledgerTtl, reserveCredit, resetBudgetForTests, stretchTtl, yahooTtl, DAILY_CREDITS, FINNHUB_DAILY, YAHOO_DAILY, type BudgetDb } from './market.ts';
+import { beyondDemoHistory, buildXahauPairs, geckoPolicy, ledgerTtl, reserveCredit, resetBudgetForTests, stretchTtl, DAILY_CREDITS, type BudgetDb } from './market.ts';
 import { resetGeckoStateForTests } from './index.ts';
 
 const FAKE_KEY = 'CG-test-key-not-real';
@@ -854,14 +604,6 @@ test('TTL tables follow the timeframe and stretch when credits run low', () => {
   assert.equal(stretchTtl(600, 0, false, true), 1200);
   assert.equal(stretchTtl(600, 0.9, true, false), 600);
 
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1m&range=7d')), 30);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=5m&range=60d')), 60);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1h&range=3mo')), 300);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1d&range=5y')), 300);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1d&range=5d')), 60);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1wk&range=max')), 900);
-  assert.equal(yahooTtl(new URL('https://x/v8/finance/chart/AAPL?interval=1d&range=5y&period2=1700000000')), 3600);
-
   assert.equal(ledgerTtl('server_info', [{}]), 10);
   assert.equal(ledgerTtl('amm_info', [{ ledger_index: 'validated' }]), 15);
   assert.equal(ledgerTtl('book_offers', [{ ledger_index: 95000000 }]), 3600);
@@ -1009,340 +751,9 @@ test('xahau pairs: every token vs XAH, USD and XRP, traded pairs first; xaman co
   assert.deepEqual(await good.json(), { apiKey: '01234567-89ab-cdef-0123-456789abcdef' });
 });
 
-function yahooChart(close = 1.5): string {
-  return JSON.stringify({
-    chart: {
-      result: [
-        {
-          timestamp: [1_700_000_000, 1_700_086_400],
-          indicators: { quote: [{ open: [1, 1.2], high: [2, 2.2], low: [0.8, 0.9], close: [1.1, close], volume: [10, 12] }] },
-        },
-      ],
-    },
-  });
-}
-
-test('stock-live: Finnhub when the secret is set, Yahoo when it is missing, no key in the body', async () => {
-  resetRateLimit();
-  const urls: string[] = [];
-  const key = 'finnhub-test-key-not-real';
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async (input: RequestInfo | URL) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.includes('finnhub.io')) {
-        return new Response(JSON.stringify({ c: 190.5, h: 191, l: 188, o: 189, t: 1_700_000_000 }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response(yahooChart(), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const withKey = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1D&prepost=0'), runtime, { FINNHUB_API_KEY: key } as Env);
-  assert.equal(withKey.status, 200);
-  assert.equal(withKey.headers.get('Cache-Control'), 'public, max-age=300');
-  const body = (await withKey.json()) as { source: string; candles: Array<{ close: number }>; base: string };
-  assert.equal(body.source, 'finnhub');
-  assert.equal(body.base, '1D');
-  assert.equal(body.candles.length, 1);
-  assert.equal(body.candles[0]!.close, 190.5);
-  assert.equal(JSON.stringify(body).includes(key), false);
-  assert.equal(urls.filter((u) => u.includes('finnhub.io')).length, 1);
-
-  resetRateLimit();
-  urls.length = 0;
-  const noKey = await handleRequest(
-    req('/api/stock-live?symbol=MSFT&region=EU&interval=1D&prepost=0'),
-    { cache: memoryCache(), fetch: runtime.fetch },
-    {} as Env,
-  );
-  const fallback = (await noKey.json()) as { source: string; candles: unknown[] };
-  assert.equal(noKey.status, 200);
-  assert.equal(fallback.source, 'yahoo');
-  assert.equal(fallback.candles.length, 1);
-  assert.equal(urls.some((u) => u.includes('finnhub.io')), false);
-  assert.ok(urls.some((u) => u.includes('finance.yahoo.com') && u.includes('MSFT')));
-});
-
-test('stock-live intraday caches 1m for 60s, aggregates 45m from 15m, and reads GPW from Stooq', async () => {
-  resetRateLimit();
-  const urls: string[] = [];
-  let hits = 0;
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async (input: RequestInfo | URL) => {
-      hits += 1;
-      const url = String(input);
-      urls.push(url);
-      if (url.includes('stooq')) {
-        return new Response('Date,Open,High,Low,Close,Volume\n2024-06-03,10,12,9,11,1000\n', {
-          status: 200,
-          headers: { 'Content-Type': 'text/csv' },
-        });
-      }
-      return new Response(yahooChart(), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const one = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1m&prepost=1'), runtime, {} as Env);
-  assert.equal(one.status, 200);
-  assert.equal(one.headers.get('Cache-Control'), 'public, max-age=60');
-  assert.ok(urls.some((u) => u.includes('interval=1m') && u.includes('includePrePost=true')));
-  const again = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1m&prepost=1'), runtime, {} as Env);
-  assert.equal(again.headers.get('X-Swapwick-Cache'), 'HIT');
-  assert.equal(hits, 1);
-
-  resetRateLimit();
-  urls.length = 0;
-  const fortyFive = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=45m&prepost=0'), { cache: memoryCache(), fetch: runtime.fetch }, {} as Env);
-  const body = (await fortyFive.json()) as { base: string; interval: string };
-  assert.equal(fortyFive.headers.get('Cache-Control'), 'public, max-age=300');
-  assert.equal(body.interval, '45m');
-  assert.equal(body.base, '15m');
-  assert.ok(urls.some((u) => u.includes('interval=15m')));
-
-  resetRateLimit();
-  urls.length = 0;
-  const pl = await handleRequest(req('/api/stock-live?symbol=cdr&region=PL&interval=5m&prepost=1'), { cache: memoryCache(), fetch: runtime.fetch }, { FINNHUB_API_KEY: 'should-not-be-used' } as Env);
-  const plBody = (await pl.json()) as { source: string; symbol: string; candles: Array<{ close: number }> };
-  assert.equal(pl.status, 200);
-  assert.equal(plBody.source, 'stooq');
-  assert.equal(plBody.symbol, 'CDR');
-  assert.equal(plBody.candles[0]!.close, 11);
-  assert.ok(urls.some((u) => u.includes('cdr.pl') && u.includes('i=5')));
-  assert.equal(urls.some((u) => u.includes('finnhub.io')), false);
-
-  resetRateLimit();
-  const bad = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=2m&prepost=0'), runtime, {} as Env);
-  assert.equal(bad.status, 400);
-});
-
-test('GitHub sign-in returns a one-time code and still works when the email list is not an array', async () => {
-  resetRateLimit();
-  const env = testEnv();
-  env.APP_ORIGIN = 'https://swapwick.com/';
-  env.GITHUB_CLIENT_ID = 'Iv1.test-client';
-  env.GITHUB_CLIENT_SECRET = 'github-secret-not-real';
-  const original = globalThis.fetch;
-  globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.startsWith('https://github.com/login/oauth/access_token')) {
-      return new Response(JSON.stringify({ access_token: 'gho_test_token' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url === 'https://api.github.com/user/emails') {
-      return new Response(JSON.stringify({ message: 'no email list' }), { status: 403 });
-    }
-    if (url === 'https://api.github.com/user') {
-      return new Response(JSON.stringify({ id: 42, login: 'ada', name: 'Ada Lovelace', email: null }), { status: 200 });
-    }
-    return original(input as RequestInfo);
-  };
-  try {
-    const start = await handleRequest(authReq('/auth/github', { origin: 'https://swapwick.com' }), {}, env);
-    assert.equal(start.status, 302);
-    const authorize = new URL(start.headers.get('Location') ?? '');
-    assert.equal(authorize.origin, 'https://github.com');
-    assert.equal(authorize.searchParams.get('redirect_uri'), 'https://opencharts-proxy.workers.dev/auth/github/callback');
-    assert.equal(authorize.searchParams.get('client_id'), 'Iv1.test-client');
-    assert.equal(start.headers.get('Location')?.includes('github-secret-not-real'), false);
-    const state = authorize.searchParams.get('state') ?? '';
-    const back = await handleRequest(authReq(`/auth/github/callback?code=abc&state=${state}`), {}, env);
-    assert.equal(back.status, 302);
-    const returned = new URL(back.headers.get('Location') ?? '');
-    assert.equal(returned.origin + returned.pathname, 'https://swapwick.com/');
-    const hash = new URLSearchParams(returned.hash.replace(/^#/, ''));
-    assert.equal(hash.get('account'), 'code');
-    const code = hash.get('c') ?? '';
-    assert.match(code, /^[0-9a-f]{32,}$/);
-    assert.equal(returned.hash.includes('gho_test_token'), false);
-    const cookie = back.headers.get('Set-Cookie') ?? '';
-    assert.match(cookie, /HttpOnly/);
-    assert.equal(cookie.includes(code), false);
-
-    const exchange = await handleRequest(
-      authReq('/auth/exchange', { method: 'POST', origin: 'https://swapwick.com', body: JSON.stringify({ code }) }),
-      {},
-      env,
-    );
-    assert.equal(exchange.status, 200);
-    const body = (await exchange.json()) as { user?: { displayName?: string }; token?: string };
-    assert.equal(body.user?.displayName, 'Ada Lovelace');
-    assert.match(body.token ?? '', /^[0-9a-f]{32,}$/);
-    assert.match(exchange.headers.get('Set-Cookie') ?? '', /Partitioned/);
-    const again = await handleRequest(
-      authReq('/auth/exchange', { method: 'POST', origin: 'https://swapwick.com', body: JSON.stringify({ code }) }),
-      {},
-      env,
-    );
-    assert.equal(again.status, 400);
-    const me = await handleRequest(authReq('/auth/me', { origin: 'https://swapwick.com', headers: { Authorization: `Bearer ${body.token}` } }), {}, env);
-    assert.equal(me.status, 200);
-  } finally {
-    globalThis.fetch = original;
-  }
-});
-
 function hex(bytes: Uint8Array): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-
-test('a successful login rehashes a 100000-iteration password up to the current count', async () => {
-  const env = testEnv();
-  const db = env.DB as unknown as MemoryD1;
-  const salt = new Uint8Array(16);
-  crypto.getRandomValues(salt);
-  const hash = await hashPassword('correct-horse', salt, 100_000);
-  db.users.push({
-    id: 'old-user',
-    email: 'old@example.com',
-    password_hash: hex(hash),
-    password_salt: hex(salt),
-    password_iters: 100_000,
-    github_id: null,
-    google_id: null,
-    display_name: 'Old',
-    created_at: 1,
-  });
-  const res = await handleRequest(
-    authReq('/auth/login', { method: 'POST', origin: PAGES, body: JSON.stringify({ email: 'old@example.com', password: 'correct-horse' }) }),
-    {},
-    env,
-  );
-  assert.equal(res.status, 200);
-  assert.equal(db.users[0]!.password_iters, PBKDF2_ITERS);
-  assert.notEqual(db.users[0]!.password_hash, hex(hash));
-  const again = await handleRequest(
-    authReq('/auth/login', { method: 'POST', origin: PAGES, body: JSON.stringify({ email: 'old@example.com', password: 'correct-horse' }) }),
-    {},
-    env,
-  );
-  assert.equal(again.status, 200);
-});
-
-test('OAuth returns only to an allow-listed site, even with a bad APP_ORIGIN', async () => {
-  const env = testEnv();
-  env.APP_ORIGIN = 'https://evil.example/phish';
-  env.GITHUB_CLIENT_ID = 'Iv1.test-client';
-  env.GITHUB_CLIENT_SECRET = 'not-real';
-  const start = await handleRequest(authReq('/auth/github', { origin: 'https://evil.example' }), {}, env);
-  assert.equal(start.status, 302);
-  const state = new URL(start.headers.get('Location') ?? '').searchParams.get('state') ?? '';
-  const back = await handleRequest(authReq(`/auth/github/callback?error=access_denied&state=${state}`), {}, env);
-  const loc = new URL(back.headers.get('Location') ?? 'http://invalid/');
-  assert.equal(`${loc.origin}${loc.pathname}`, 'https://swapwick.com/');
-  assert.match(loc.hash, /^#account=/);
-
-  env.APP_ORIGIN = undefined;
-  const start2 = await handleRequest(authReq('/auth/github', { origin: 'https://not-swapwick.com' }), {}, env);
-  const state2 = new URL(start2.headers.get('Location') ?? '').searchParams.get('state') ?? '';
-  const back2 = await handleRequest(authReq(`/auth/github/callback?error=access_denied&state=${state2}`), {}, env);
-  assert.equal(new URL(back2.headers.get('Location') ?? 'http://invalid/').origin, 'https://swapwick.com');
-});
-
-test('same-origin /api sets a first-party cookie and does not return the session token', async () => {
-  resetRateLimit();
-  const env = testEnv();
-  env.APP_ORIGIN = 'https://swapwick.com/';
-  env.GITHUB_CLIENT_ID = 'Iv1.test-client';
-  env.GITHUB_CLIENT_SECRET = 'github-secret-not-real';
-  const original = globalThis.fetch;
-  globalThis.fetch = async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.startsWith('https://github.com/login/oauth/access_token')) {
-      return new Response(JSON.stringify({ access_token: 'gho_test_token' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url === 'https://api.github.com/user/emails') return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
-    if (url === 'https://api.github.com/user') {
-      return new Response(JSON.stringify({ id: 7, login: 'ada', name: 'Ada', email: 'ada@example.com' }), { status: 200 });
-    }
-    return original(input as RequestInfo);
-  };
-  try {
-    const start = await handleRequest(
-      new Request('https://swapwick.com/api/auth/github', { headers: { Origin: 'https://swapwick.com' } }),
-      {},
-      env,
-    );
-    const authorize = new URL(start.headers.get('Location') ?? '');
-    assert.equal(authorize.searchParams.get('redirect_uri'), 'https://opencharts-proxy.opencharts.workers.dev/auth/github/callback');
-    const state = authorize.searchParams.get('state') ?? '';
-    const back = await handleRequest(new Request(`https://swapwick.com/api/auth/github/callback?code=abc&state=${state}`), {}, env);
-    const returned = new URL(back.headers.get('Location') ?? '');
-    assert.equal(`${returned.origin}${returned.pathname}`, 'https://swapwick.com/');
-    const code = new URLSearchParams(returned.hash.replace(/^#/, '')).get('c') ?? '';
-    const cookie = back.headers.get('Set-Cookie') ?? '';
-    assert.match(cookie, /SameSite=Lax/i);
-    assert.doesNotMatch(cookie, /Partitioned/);
-    const exchange = await handleRequest(
-      new Request('https://swapwick.com/api/auth/exchange', {
-        method: 'POST',
-        headers: { Origin: 'https://swapwick.com', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
-      }),
-      {},
-      env,
-    );
-    assert.equal(exchange.status, 200);
-    const body = (await exchange.json()) as { token?: string; user?: { email?: string } };
-    assert.equal(body.token, undefined);
-    assert.equal(body.user?.email, 'ada@example.com');
-    const setCookie = exchange.headers.get('Set-Cookie') ?? '';
-    assert.match(setCookie, /HttpOnly/);
-    assert.match(setCookie, /Secure/);
-    assert.match(setCookie, /SameSite=Lax/i);
-    assert.doesNotMatch(setCookie, /SameSite=None/i);
-  } finally {
-    globalThis.fetch = original;
-  }
-});
-
-test('an exhausted Finnhub budget falls back to Yahoo and keeps the bar longer', async () => {
-  resetRateLimit();
-  resetBudgetForTests();
-  const day = `fh:${new Date().toISOString().slice(0, 10)}`;
-  const rows = new Map([[day, FINNHUB_DAILY]]);
-  const urls: string[] = [];
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async (input: RequestInfo | URL) => {
-      urls.push(String(input));
-      return new Response(
-        JSON.stringify({
-          chart: { result: [{ timestamp: [1_700_000_000], indicators: { quote: [{ open: [1], high: [2], low: [1], close: [1.5], volume: [3] }] } }] },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
-    },
-  };
-  const res = await handleRequest(req('/api/stock-live?symbol=AAPL&region=USA&interval=1D&prepost=0'), runtime, {
-    FINNHUB_API_KEY: 'finnhub-test-key-not-real',
-    DB: fakeDb(rows) as unknown as Env['DB'],
-  } as Env);
-  const body = (await res.json()) as { source?: string };
-  assert.equal(res.status, 200);
-  assert.equal(body.source, 'yahoo');
-  assert.equal(urls.some((u) => u.includes('finnhub.io')), false);
-  assert.equal(res.headers.get('Cache-Control'), 'public, max-age=3600');
-});
-
-test('an exhausted Yahoo budget refuses a chart miss', async () => {
-  resetRateLimit();
-  resetBudgetForTests();
-  const day = `yh:${new Date().toISOString().slice(0, 10)}`;
-  const rows = new Map([[day, YAHOO_DAILY]]);
-  let hits = 0;
-  const runtime = {
-    cache: memoryCache(),
-    fetch: async () => {
-      hits += 1;
-      return new Response('{"chart":{"result":[]}}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  };
-  const res = await handleRequest(req('/v8/finance/chart/AAPL?interval=1d&range=1y'), runtime, { DB: fakeDb(rows) as unknown as Env['DB'] } as Env);
-  assert.equal(res.status, 503);
-  assert.equal(hits, 0);
-});
 
 test('swapwick.com outside /api can be shielded, and /api is the Worker', async () => {
   const bare = await handleRequest(new Request('https://swapwick.com/'));
@@ -1360,8 +771,8 @@ test('swapwick.com outside /api can be shielded, and /api is the Worker', async 
   assert.match(page.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/);
   assert.doesNotMatch(page.headers.get('Content-Security-Policy') ?? '', /default-src 'none'/);
 
-  const api = await handleRequest(new Request('https://swapwick.com/api/auth/me'));
-  assert.equal(api.status, 503);
+  const api = await handleRequest(new Request('https://swapwick.com/api/retired'));
+  assert.equal(api.status, 404);
   assert.match(api.headers.get('Content-Security-Policy') ?? '', /default-src 'none'/);
   assert.equal(api.headers.get('Access-Control-Allow-Origin'), '*');
   assert.equal(api.headers.get('X-Frame-Options'), null);

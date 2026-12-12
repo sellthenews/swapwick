@@ -33,16 +33,16 @@ Grouped tool rail (cursor, lines, Fibonacci, patterns, forecasting/measurers, br
 ### Alerts
 Price alerts (≥ / ≤), crosses of a trend or horizontal line, RSI crossing 70, 30 or a set level, and MACD crossing its signal. Sound and browser notifications (permission is requested only after you click). **Alerts work only while the tab is open.**
 
-### Data, accounts and privacy
+### Data and privacy
 - **Local first:** drawings, watchlists, templates, alerts and settings stay in your browser (`localStorage`). *Settings → Export/Import data* makes a JSON backup; nothing is uploaded.
 - **Templates:** save the current indicators and Fib/line defaults under a name and load them later.
-- **Optional accounts** (GitHub, Google or email + password) sync drawings and settings through the Worker (D1 + KV), behind HttpOnly session cookies and PBKDF2 password hashes. Accounts are off until the operator follows [docs/ACCOUNTS-SETUP.md](docs/ACCOUNTS-SETUP.md).
+- **No accounts:** there is no Swapwick sign-in or cloud sync. Inside the Xaman xApp, settings use the Xaman user store.
 - **PWA:** installable, with a service worker (network-first for HTML and `version.json`, cache-first for hashed assets). See [docs/ANDROID-BUILD.md](docs/ANDROID-BUILD.md) for an Android (Trusted Web Activity) wrapper.
 
 ## Architecture
 
 - **Front end** (`src/`): vanilla TypeScript and Vite, built to `site/` with `base: './'` and published to GitHub Pages from `main` by `.github/workflows/pages.yml`. Data sources live under `src/sources/` behind a shared `DataSource` interface: `dex` (XRPL and Xahau) and `calc` (on-chart calculations). See [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Worker** (`worker/`, Cloudflare Workers with D1 and KV): `/dex/rpc/{xrpl,xahau}` RPC fallback, `/dex/gt` market data, `/dex/xahau/pairs` and `/dex/xrpl/tokens` pair lists, `/xaman/config`, `/visits`, feedback, and the optional `/auth/*` and `/sync` routes. See [worker/README.md](worker/README.md).
+- **Worker** (`worker/`, Cloudflare Workers with D1 and KV): `/dex/rpc/{xrpl,xahau}` RPC fallback, `/dex/gt` market data, `/dex/xahau/pairs` and `/dex/xrpl/tokens` pair lists, `/xaman/config`, `/visits` and feedback. See [worker/README.md](worker/README.md).
 - **Xaman:** payloads are created for the selected network (XRPL or Xahau, `NetworkID 21337`). Setup and xApp notes: [docs/XAMAN-SETUP.md](docs/XAMAN-SETUP.md), [docs/XAMAN_XAPP.md](docs/XAMAN_XAPP.md).
 - **AMM rank:** `.github/workflows/amm-rank.yml` refreshes the AMM ranking data every three hours.
 
