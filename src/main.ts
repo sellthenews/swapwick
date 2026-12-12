@@ -1413,6 +1413,8 @@ function applyPriceData(candles: Candle[], fit: boolean, shift = 0): void {
     writeSeriesData(series, []);
     applyIndicators();
     restoringView = false;
+    // Without candles the header must not keep the previous symbol's price.
+    showLastOhlc();
     return;
   }
   const view = paintPriceSeries(candles);

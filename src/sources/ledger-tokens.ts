@@ -142,6 +142,19 @@ export function usdPerXahFromExchange(row: { base_amount?: unknown; counter_amou
   return null;
 }
 
+/**
+ * Xahau data API URL for trades of XAH against an issued token (`XAH/USD`,
+ * `XAH/EVR`, ...). Only native-base book pairs qualify; AMM, gt and
+ * token/token pairs return null.
+ */
+export function xahauExchangesUrl(pair: DexPairRef, limit = 1000): string | null {
+  if (pair.networkId !== 'xahau' || pair.kind !== 'book') return null;
+  if (pair.base.toUpperCase() !== 'XAH' || pair.baseIssuer) return null;
+  if (!pair.quoteIssuer || !pair.quote) return null;
+  const counter = encodeURIComponent(`${pair.quoteIssuer}_${pair.quote}`);
+  return `https://data.xahau.network/v1/iou/exchanges/${counter}/XAH?limit=${limit}&descending=true`;
+}
+
 const RLUSD_ISSUER = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
 const RLUSD_HEX = '524C555344000000000000000000000000000000';
 const RLUSD_AMM = 'rhWTXC2m2gGGA9WozUaoMm6kLAVPb1tcS3';

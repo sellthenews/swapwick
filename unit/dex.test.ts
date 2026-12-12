@@ -451,6 +451,7 @@ import {
   parseGeckoXrplAddress,
   parseLedgerTokenInput,
   usdPerXahFromExchange,
+  xahauExchangesUrl,
 } from '../src/sources/ledger-tokens';
 import { defaultPairsForNetwork, searchDexSymbols } from '../src/sources/dex';
 
@@ -599,4 +600,20 @@ test('a limit sell rests at its price and will not take less', () => {
   assert.equal(Number(tx.Flags) & OFFER_FLAGS.immediateOrCancel, 0);
   const pays = tx.TakerPays as { value: string };
   assert.ok(Math.abs(Number(pays.value) - 5) < 1e-9);
+});
+
+test('Xahau trade history URL covers XAH against any issued token', () => {
+  assert.equal(
+    xahauExchangesUrl(XAHAU_DEFAULT_PAIR),
+    'https://data.xahau.network/v1/iou/exchanges/rhub8VRN55s94qWKDv6jmDy1pUykJzF3wq_USD/XAH?limit=1000&descending=true',
+  );
+  const evr = curatedPairsFor('xahau').find((p) => p.quote === 'EVR');
+  assert.ok(evr);
+  assert.equal(
+    xahauExchangesUrl(evr),
+    'https://data.xahau.network/v1/iou/exchanges/rEvernodee8dJLaFsujS6q1EiXvZYmHXr8_EVR/XAH?limit=1000&descending=true',
+  );
+  // AMM and non-Xahau pairs have no book history on this feed.
+  assert.equal(xahauExchangesUrl(curatedPairsFor('xrpl')[0]!), null);
+  assert.equal(xahauExchangesUrl({ ...XAHAU_DEFAULT_PAIR, baseIssuer: 'rSomeone' }), null);
 });
