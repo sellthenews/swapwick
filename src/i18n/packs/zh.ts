@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': '要删除模板“{name}”吗？',
     'status.loadBlocked': '无法访问 {source}。广告拦截或隐私扩展可能正在阻止此数据源 — 请允许后重新加载。',
     'status.loadFailed': '无法从 {source} 加载数据：{message}',
-    'status.loadProxyBlocked': '无法访问股票数据代理。广告拦截或隐私扩展可能正在阻止 {host} — 请允许后重新加载。',
+    'status.loadProxyBlocked': '无法访问数据代理。广告拦截或隐私扩展可能正在阻止 {host} — 请允许后重新加载。',
     'status.loadDexProxyMissing': '无法加载此 DEX 图表。官方网络接口不可用，且 Swapwick 数据代理尚未更新。运营者部署最新 Worker 后将自动恢复（见 worker/README.md）。',
     'status.dexPickPool': '尚未为 {network} 设置默认资金池。请打开品种搜索并选择一个池。',
     'status.loadingChartAria': '正在加载图表',

@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': '“{name}” şablonu silinsin mi?',
     'status.loadBlocked': '{source} kaynakına ulaşılamadı. Bir reklam engelleyici veya gizlilik uzantısı bu veri kaynağını engelliyor olabilir – izin verip yeniden yükleyin.',
     'status.loadFailed': '{source} kaynağından veriler yüklenemedi: {message}',
-    'status.loadProxyBlocked': 'Hisse verisi vekiline ulaşılamadı. Bir reklam engelleyici veya gizlilik uzantısı {host} adresini engelliyor olabilir – izin verip yeniden yükleyin.',
+    'status.loadProxyBlocked': 'Veri vekiline ulaşılamadı. Bir reklam engelleyici veya gizlilik uzantısı {host} adresini engelliyor olabilir – izin verip yeniden yükleyin.',
     'status.loadDexProxyMissing': 'Bu DEX grafiği yüklenemedi. Resmi ağ uç noktalarına ulaşılamadı ve Swapwick veri vekil sunucusu henüz güncellenmedi. İşleten en son Worker’ı yayınladıktan sonra otomatik olarak çalışır (bkz. worker/README.md).',
     'status.dexPickPool': '{network} için varsayılan bir havuz yok. Sembol aramasını açıp bir havuz seçin.',
     'status.loadingChartAria': 'Grafik yükleniyor',

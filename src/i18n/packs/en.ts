@@ -785,7 +785,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'Delete template “{name}”?',
     'status.loadBlocked': 'Could not reach {source}. An ad blocker or privacy extension may be blocking this data source – allow it and reload.',
     'status.loadFailed': 'Failed to load data from {source}: {message}',
-    'status.loadProxyBlocked': 'Could not reach the stock data proxy. An ad blocker or privacy extension may be blocking {host} – allow it and reload.',
+    'status.loadProxyBlocked': 'Could not reach the data proxy. An ad blocker or privacy extension may be blocking {host} – allow it and reload.',
     'status.loadDexProxyMissing': 'Could not load this DEX chart. Official network endpoints were unavailable, and the Swapwick data proxy has not been updated yet. It will work automatically after the operator deploys the latest Worker (see worker/README.md).',
     'status.dexPickPool': 'No default pool is set for {network}. Open symbol search and pick a pool.',
     'status.loadingChartAria': 'Loading chart',

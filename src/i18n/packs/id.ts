@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'Hapus templat “{name}”?',
     'status.loadBlocked': 'Tidak dapat menjangkau {source}. Pemblokir iklan atau ekstensi privasi mungkin memblokir sumber data ini – izinkan lalu muat ulang.',
     'status.loadFailed': 'Gagal memuat data dari {source}: {message}',
-    'status.loadProxyBlocked': 'Tidak dapat menjangkau proksi data saham. Pemblokir iklan atau ekstensi privasi mungkin memblokir {host} – izinkan lalu muat ulang.',
+    'status.loadProxyBlocked': 'Tidak dapat menjangkau proksi data. Pemblokir iklan atau ekstensi privasi mungkin memblokir {host} – izinkan lalu muat ulang.',
     'status.loadDexProxyMissing': 'Grafik DEX ini tidak dapat dimuat. Endpoint jaringan resmi tidak tersedia, dan proksi data Swapwick belum diperbarui. Grafik akan berfungsi otomatis setelah operator men-deploy Worker terbaru (lihat worker/README.md).',
     'status.dexPickPool': 'Belum ada pool default untuk {network}. Buka pencarian simbol dan pilih pool.',
     'status.loadingChartAria': 'Memuat chart',

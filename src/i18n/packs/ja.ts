@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'テンプレート「{name}」を削除しますか？',
     'status.loadBlocked': '{source} に接続できません。広告ブロッカーやプライバシー拡張がこのデータ源を遮断している可能性があります。許可して再読み込みしてください。',
     'status.loadFailed': '{source} からのデータの読み込みに失敗しました: {message}',
-    'status.loadProxyBlocked': '株式データプロキシに接続できません。広告ブロッカーやプライバシー拡張が {host} を遮断している可能性があります。許可して再読み込みしてください。',
+    'status.loadProxyBlocked': 'データプロキシに接続できません。広告ブロッカーやプライバシー拡張が {host} を遮断している可能性があります。許可して再読み込みしてください。',
     'status.loadDexProxyMissing': 'この DEX チャートを読み込めませんでした。公式ネットワークのエンドポイントに接続できず、Swapwick データプロキシもまだ更新されていません。運営者が最新の Worker をデプロイすると自動的に動作します（worker/README.md を参照）。',
     'status.dexPickPool': '{network} のデフォルトプールは未設定です。銘柄検索を開いてプールを選んでください。',
     'status.loadingChartAria': 'チャートを読み込み中',

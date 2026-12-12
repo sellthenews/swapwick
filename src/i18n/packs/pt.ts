@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'Excluir o modelo “{name}”?',
     'status.loadBlocked': 'Não foi possível acessar {source}. Um bloqueador de anúncios ou extensão de privacidade pode estar bloqueando esta fonte de dados – permita-a e recarregue.',
     'status.loadFailed': 'Falha ao carregar dados de {source}: {message}',
-    'status.loadProxyBlocked': 'Não foi possível acessar o proxy de dados de ações. Um bloqueador de anúncios ou extensão de privacidade pode estar bloqueando {host} – permita-o e recarregue.',
+    'status.loadProxyBlocked': 'Não foi possível acessar o proxy de dados. Um bloqueador de anúncios ou extensão de privacidade pode estar bloqueando {host} – permita-o e recarregue.',
     'status.loadDexProxyMissing': 'Não foi possível carregar este gráfico DEX. Os endpoints oficiais da rede estavam indisponíveis e o proxy de dados do Swapwick ainda não foi atualizado. Ele funcionará automaticamente depois que o operador implantar o Worker mais recente (veja worker/README.md).',
     'status.dexPickPool': 'Não há um pool padrão para {network}. Abra a busca de símbolos e escolha um pool.',
     'status.loadingChartAria': 'Carregando gráfico',

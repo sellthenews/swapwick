@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'هل تريد حذف القالب “{name}”؟',
     'status.loadBlocked': 'تعذّر الوصول إلى {source}. قد يمنع مانع إعلانات أو إضافة خصوصية مصدر البيانات هذا — اسمح به ثم أعد التحميل.',
     'status.loadFailed': 'فشل تحميل البيانات من {source}: {message}',
-    'status.loadProxyBlocked': 'تعذّر الوصول إلى وكيل بيانات الأسهم. قد يمنع مانع إعلانات أو إضافة خصوصية {host} — اسمح به ثم أعد التحميل.',
+    'status.loadProxyBlocked': 'تعذّر الوصول إلى وكيل البيانات. قد يمنع مانع إعلانات أو إضافة خصوصية {host} — اسمح به ثم أعد التحميل.',
     'status.loadDexProxyMissing': 'تعذّر تحميل مخطط DEX هذا. نقاط النهاية الرسمية للشبكة غير متاحة، ولم يُحدَّث وكيل بيانات Swapwick بعد. سيعمل تلقائيًا بعد أن ينشر المشغّل أحدث Worker (انظر worker/README.md).',
     'status.dexPickPool': 'لا يوجد مجمع سيولة افتراضي لشبكة {network}. افتح بحث الرموز واختر مجمعًا.',
     'status.loadingChartAria': 'جارٍ تحميل الرسم',

@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': '템플릿 “{name}”을(를) 삭제할까요?',
     'status.loadBlocked': '{source}에 연결할 수 없습니다. 광고 차단기나 개인정보 확장 프로그램이 이 데이터 원본을 막고 있을 수 있습니다. 허용한 뒤 새로고침하세요.',
     'status.loadFailed': '{source}에서 데이터를 불러오지 못했습니다: {message}',
-    'status.loadProxyBlocked': '주식 데이터 프록시에 연결할 수 없습니다. 광고 차단기나 개인정보 확장 프로그램이 {host}을(를) 막고 있을 수 있습니다. 허용한 뒤 새로고침하세요.',
+    'status.loadProxyBlocked': '데이터 프록시에 연결할 수 없습니다. 광고 차단기나 개인정보 확장 프로그램이 {host}을(를) 막고 있을 수 있습니다. 허용한 뒤 새로고침하세요.',
     'status.loadDexProxyMissing': '이 DEX 차트를 불러올 수 없습니다. 공식 네트워크 엔드포인트에 연결할 수 없고 Swapwick 데이터 프록시도 아직 업데이트되지 않았습니다. 운영자가 최신 Worker를 배포하면 자동으로 동작합니다(worker/README.md 참고).',
     'status.dexPickPool': '{network}의 기본 풀이 없습니다. 심볼 검색을 열고 풀을 선택하세요.',
     'status.loadingChartAria': '차트 불러오는 중',

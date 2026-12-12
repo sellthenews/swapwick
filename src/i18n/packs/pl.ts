@@ -755,7 +755,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'Usunąć szablon „{name}”?',
     'status.loadBlocked': 'Nie można połączyć się z {source}. Blokada reklam lub rozszerzenie prywatności może blokować to źródło danych — zezwól i odśwież.',
     'status.loadFailed': 'Nie udało się wczytać danych z {source}: {message}',
-    'status.loadProxyBlocked': 'Nie można połączyć się z proxy danych giełdowych. Blokada reklam lub rozszerzenie prywatności może blokować {host} — zezwól i odśwież.',
+    'status.loadProxyBlocked': 'Nie można połączyć się z proxy danych. Blokada reklam lub rozszerzenie prywatności może blokować {host} — zezwól i odśwież.',
     'status.loadDexProxyMissing': 'Nie udało się wczytać tego wykresu DEX. Oficjalne punkty końcowe sieci były niedostępne, a proxy danych Swapwick nie zostało jeszcze zaktualizowane. Wykres zacznie działać automatycznie po wdrożeniu najnowszego Workera przez operatora (zob. worker/README.md).',
     'status.dexPickPool': 'Brak domyślnej puli dla sieci {network}. Otwórz wyszukiwanie symboli i wybierz pulę.',
     'status.loadingChartAria': 'Wczytywanie wykresu',

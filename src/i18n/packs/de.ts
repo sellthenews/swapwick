@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'Vorlage „{name}“ löschen?',
     'status.loadBlocked': 'Keine Verbindung zu {source}. Ein Werbeblocker oder eine Datenschutzerweiterung blockiert möglicherweise diese Datenquelle – erlauben Sie sie und laden Sie neu.',
     'status.loadFailed': 'Daten von {source} konnten nicht geladen werden: {message}',
-    'status.loadProxyBlocked': 'Keine Verbindung zum Aktiendaten-Proxy. Ein Werbeblocker oder eine Datenschutzerweiterung blockiert möglicherweise {host} – erlauben Sie die Adresse und laden Sie neu.',
+    'status.loadProxyBlocked': 'Keine Verbindung zum Daten-Proxy. Ein Werbeblocker oder eine Datenschutzerweiterung blockiert möglicherweise {host} – erlauben Sie die Adresse und laden Sie neu.',
     'status.loadDexProxyMissing': 'Dieses DEX-Chart konnte nicht geladen werden. Die offiziellen Netzwerk-Endpunkte waren nicht erreichbar, und der Swapwick-Datenproxy ist noch nicht aktualisiert. Das Chart funktioniert automatisch, sobald der Betreiber den aktuellen Worker bereitstellt (siehe worker/README.md).',
     'status.dexPickPool': 'Für {network} ist kein Standard-Pool gesetzt. Öffnen Sie die Symbolsuche und wählen Sie einen Pool.',
     'status.loadingChartAria': 'Chart wird geladen',

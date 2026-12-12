@@ -581,7 +581,7 @@ export const messages: Record<string, string> = {
     'status.deleteTemplateConfirm': 'Xóa mẫu “{name}”?',
     'status.loadBlocked': 'Không thể kết nối {source}. Trình chặn quảng cáo hoặc tiện ích quyền riêng tư có thể đang chặn nguồn dữ liệu này – hãy cho phép rồi tải lại.',
     'status.loadFailed': 'Không tải được dữ liệu từ {source}: {message}',
-    'status.loadProxyBlocked': 'Không thể kết nối proxy dữ liệu cổ phiếu. Trình chặn quảng cáo hoặc tiện ích quyền riêng tư có thể đang chặn {host} – hãy cho phép rồi tải lại.',
+    'status.loadProxyBlocked': 'Không thể kết nối proxy dữ liệu. Trình chặn quảng cáo hoặc tiện ích quyền riêng tư có thể đang chặn {host} – hãy cho phép rồi tải lại.',
     'status.loadDexProxyMissing': 'Không tải được biểu đồ DEX này. Các điểm cuối mạng chính thức không khả dụng và proxy dữ liệu Swapwick chưa được cập nhật. Biểu đồ sẽ hoạt động tự động sau khi người vận hành triển khai Worker mới nhất (xem worker/README.md).',
     'status.dexPickPool': 'Chưa có pool mặc định cho {network}. Hãy mở tìm kiếm mã và chọn một pool.',
     'status.loadingChartAria': 'Đang tải biểu đồ',
