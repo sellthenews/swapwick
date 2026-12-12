@@ -33,7 +33,7 @@ Checked against the Xaman xApp requirements and the publishing review notes.
 | Public source | This repository is public. |
 | Transparent page from the first paint | `html.xapp` and `body` are `background: transparent` in a style tag in `index.html`, before the stylesheet. The chart itself stays on `--bg`. |
 | `xAppStyle` | `LIGHT`, `DARK`, `MOONLIGHT`, and `ROYAL` set the theme before paint. Royal uses the dark theme so text stays readable in every Xaman theme. |
-| No Connect, Login, or Disconnect inside the xApp | `xAppToken` or `?xapp=1` hides Connect, Disconnect, the Xaman button, Sign in, and the Google / GitHub / email account form. The SDK exchanges the one-time token and fills the watch wallet. Signing is a separate button the user presses. There is no QR. |
+| No Connect, Login, or Disconnect inside the xApp | `xAppToken` or `?xapp=1` hides Connect, Disconnect and the Xaman button. The SDK exchanges the one-time token and fills the watch wallet. Signing is a separate button the user presses. There is no QR. |
 | Privacy, Terms, and Support inside the xApp | The top-right More menu (`#xapp-more-legal`) has Support (`https://x.com/swapwick` via `openBrowser`), Privacy, and Terms. They are not pinned above the tabs. |
 | Independence | That same menu says Swapwick is not affiliated with XRPL Labs or Xaman. |
 | Fees explained before sign | The preview says one signature, shows the ledger network fee, and notes that Xaman shows its own service fee. Swapwick adds no charge. |
@@ -60,7 +60,7 @@ These steps are not in the repo:
 ## Review checklist
 
 - Launch URL is `https://swapwick.com/?xapp=1` and the icon is the 512 PNG.
-- A URL with only `xAppToken` (no `?xapp=1`) is still the xApp. Connect, Sign in, and the site footer are hidden. Close sends the xApp close command. |
+- A URL with only `xAppToken` (no `?xapp=1`) is still the xApp. Connect and the site footer are hidden. Close sends the xApp close command. |
 - Swap signs in the Xaman sheet, not a QR code.
 - A market swap is one signature. Declining that sheet sends nothing.
 - An XRPScan link opens with Xaman's in-app browser.

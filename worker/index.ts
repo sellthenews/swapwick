@@ -5,11 +5,10 @@
  * Swapwick proxy Worker for the XRPL and Xahau DEX.
  * DEX: allow-listed GeckoTerminal GET paths and official XRPL / Xahau JSON-RPC
  * methods. Client cookies or headers are never forwarded upstream.
- * Accounts: /auth/* and /sync, only when D1 and KV bindings are configured.
  * Per-account data is private; cookies are HttpOnly and never forwarded.
  */
 
-import { tryHandleAccounts, type Env } from './accounts';
+import type { Env } from './env';
 import { tryHandleFeedback } from './feedback';
 import {
   CG_ONCHAIN_BASE,
@@ -691,14 +690,12 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
     return new Response(JSON.stringify({ error: 'Rate limit exceeded' }), { status: 429, headers });
   }
 
-  const accountHelpers = {
+  const routeHelpers = {
     origin,
     jsonError: (status: number, message: string, o: string | null) => jsonError(status, message, o, ctx),
     applyCors: (headers: Headers, o: string | null) => applyCors(headers, o, ctx),
   };
-  const accounts = await tryHandleAccounts(request, env, accountHelpers);
-  if (accounts) return accounts;
-  const feedback = await tryHandleFeedback(request, env, accountHelpers);
+  const feedback = await tryHandleFeedback(request, env, routeHelpers);
   if (feedback) return feedback;
 
   if (request.method === 'POST' && rpcNet) {

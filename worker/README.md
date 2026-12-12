@@ -108,19 +108,6 @@ After deploy, a previously 404 `/dex/gt/…` or `/dex/rpc/…` path should retur
 the upstream JSON (or a 403 for a disallowed method), and the DEX chart will
 use the proxy when a direct official request fails.
 
-## Accounts and drawing sync
+## No accounts
 
-When D1 (`DB`) and KV (`ACCOUNTS`) bindings are configured, this same Worker
-also serves `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`,
-`GET /auth/me`, GitHub/Google OAuth (`/auth/github`, `/auth/google`, their
-`/callback` routes, and `POST /auth/exchange`), and `GET`/`PUT /sync`. The GitHub
-callback URL registered on the OAuth app must be exactly
-`https://opencharts-proxy.opencharts.workers.dev/auth/github/callback`.
-`GITHUB_CLIENT_SECRET` is a Worker secret (`wrangler secret put`); `GITHUB_CLIENT_ID`
-is a `[vars]` value. After a change here, deploy the Worker or the live site still
-talks to the previous script.
-Without those bindings the routes return 503 and the site keeps using localStorage only.
-
-Do not put OAuth client secrets or `SESSION_SECRET` in this file or in
-`wrangler.toml`. The operator steps (OAuth app registration, D1, KV, secrets
-and deploy) are in `docs/ACCOUNTS-SETUP.md` (Polish).
+The Worker has no sign-in, sessions or drawing sync. D1 (`DB`) stores the API credit budget and feedback; KV (`ACCOUNTS`, name kept from earlier versions) stores the visit counter and feedback rate limits. The old `users` table from migration `0001_users.sql` is unused and can be dropped by the operator.

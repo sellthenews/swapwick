@@ -1,4 +1,4 @@
-# Swapwick data proxy (GeckoTerminal, XRPL and Xahau RPC, accounts). No secrets and no account_id in the repo.
+# Swapwick data proxy (GeckoTerminal, XRPL and Xahau RPC, visits, feedback). No secrets and no account_id in the repo.
 # After `npx wrangler login`, deploy from this directory with `npx wrangler deploy`.
 
 name = "opencharts-proxy"
@@ -6,12 +6,6 @@ main = "index.ts"
 compatibility_date = "2025-09-01"
 
 # account_id = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"  # filled by wrangler on the operator's machine; do not commit
-
-# Accounts and drawing sync (see docs/ACCOUNTS-SETUP.md).
-# Never commit secrets. Put SESSION_SECRET, GITHUB_CLIENT_SECRET,
-# and GOOGLE_CLIENT_SECRET with `wrangler secret put` after wrangler login.
-# Leave GITHUB_CLIENT_ID / GOOGLE_CLIENT_ID empty until the operator
-# registers those OAuth apps.
 
 # database_id and the KV id are not access secrets, but they do not belong in git.
 # `npm run worker:deploy` substitutes $OPENCHARTS_D1_ID and $OPENCHARTS_KV_ID
@@ -27,9 +21,5 @@ binding = "ACCOUNTS"
 id = "$OPENCHARTS_KV_ID"
 
 [vars]
-APP_ORIGIN = "https://swapwick.com/"
-GITHUB_CLIENT_ID = "Ov23liQJbQqW5i26LKl4"
-GOOGLE_CLIENT_ID = "212004723127-30t9pnkpmu1kvm7ebnjr2ggfgfupepcg.apps.googleusercontent.com"
 # ALLOW_PREVIEW_ORIGINS = "1"   # dev Worker only; production must leave this unset
 # PAGES_ORIGIN = "https://sellthenews.github.io/opencharts"  # only when routing swapwick.com/* through this Worker
-# OAUTH_CALLBACK_ORIGIN = "https://opencharts-proxy.opencharts.workers.dev"
