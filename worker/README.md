@@ -19,7 +19,7 @@ Client cookies and headers are never forwarded. Production CORS allows
 var `ALLOW_PREVIEW_ORIGINS` is `1` (a dev Worker, never production). The
 workers.dev host lists `Authorization` so a tab-scoped session fallback can
 call it until `swapwick.com/api` is routed. Responses from `swapwick.com`
-itself do not. Each client IP is limited to 60 requests per minute inside one
+itself do not. Each client IP is limited to 240 requests per minute inside one
 Worker isolate. Every API response also sends `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a CSP of
 `default-src 'none'; frame-ancestors 'none'`.
@@ -53,7 +53,7 @@ A 404 from an older Worker is turned into a clear “proxy not updated yet” st
   Ledger RPC reads: `server_info`/`ledger` 10, `amm_info`/`book_offers`/`account_info` 15,
   `account_tx` 60, requests pinned to a past ledger 3600. Errors are never cached.
 - Browsers only reuse live data for 30 s (DEX) so polling stays fresh.
-- Cache hits are not counted toward the 60 requests/min/IP limit.
+- Cache hits are not counted toward the 240 requests/min/IP limit.
 - Responses carry `X-Swapwick-Cache: HIT|MISS` and `X-Swapwick-Upstream: coingecko|geckoterminal`.
 - Data from CoinGecko must be credited: the site footer links to coingecko.com.
 

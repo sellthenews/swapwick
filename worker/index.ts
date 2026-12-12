@@ -36,7 +36,8 @@ export interface CorsCtx {
 
 const CACHE_TTL_S = 60;
 const UA = 'Swapwick/0.2 (https://swapwick.com/)';
-const RATE_LIMIT = 60;
+/** Per client IP and Worker isolate. A phone, a wallet and a chart together make dozens of RPC reads, and one office or reviewer IP is shared. */
+const RATE_LIMIT = 240;
 const RATE_WINDOW_MS = 60_000;
 
 const hits = new Map<string, number[]>();

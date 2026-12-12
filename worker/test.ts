@@ -76,7 +76,7 @@ test('a burst from one IP is rate limited', async () => {
     const headers = new Headers({ Origin: PAGES, 'CF-Connecting-IP': '203.0.113.9' });
     return new Request('https://opencharts-proxy.workers.dev/xaman/config', { headers });
   };
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 240; i++) {
     const res = await handleRequest(burst());
     assert.equal(res.status, 200);
   }
