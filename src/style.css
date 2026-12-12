@@ -8777,9 +8777,9 @@ html.xapp[data-xapp-tab="stars"] #app #sidebar #side-watch {
 html.xapp[data-xapp-tab="tokens"] #app #watchlist,
 html.xapp[data-xapp-tab="stars"] #app #watchlist {
   display: flex !important;
-  flex: none;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow: visible;
+  overflow: hidden;
 }
 
 html.xapp[data-xapp-tab="chart"] #app .chart-column #charts,
