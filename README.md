@@ -1,8 +1,10 @@
 # Swapwick
 
-Swapwick is a full-screen chart and DEX for the XRP Ledger, Xahau, and verified on-chain RWA. It is a static site (vanilla TypeScript and Vite). The chart opens on XRPL XRP/RLUSD. Wallet signing is Xaman only.
+Swapwick is a full-screen chart and DEX terminal for the **XRP Ledger** and **Xahau**. It shows live on-chain candles built from the order book and AMM, with indicators, drawing tools, wallet PnL and Quick Swap. Wallet signing is done only through **Xaman** (as a normal web app or as a Xaman xApp).
 
-This project was formerly called OpenCharts.
+Live at [swapwick.com](https://swapwick.com/). The front end is a static site (vanilla TypeScript and Vite). A small Cloudflare Worker (`worker/`) provides a rate-limited RPC and data fallback and, optionally, accounts for drawing sync. The chart opens on XRPL XRP/RLUSD.
+
+Formerly called OpenCharts (some internal storage keys still use the `opencharts:` prefix).
 
 ## Features
 
@@ -70,7 +72,18 @@ npm run test:e2e
 
 Playwright opens XRP/RLUSD, draws a trend line, and checks that the drawing is still there after a reload. Start `npm run preview` first (http://127.0.0.1:4173).
 
+Unit and Worker tests (Node, no browser):
+
+```bash
+npm run test:unit
+npm run worker:test
+```
+
 ## Architecture
+
+- **Front end** (`src/`): static site, no CDN dependencies, published to GitHub Pages.
+- **Worker** (`worker/`, Cloudflare Workers with D1 and KV): `/dex/rpc/{xrpl,xahau}` RPC fallback, `/dex/gt` market data, `/dex/xahau/pairs` and `/dex/xrpl/tokens` pair lists, `/xaman/config`, `/visits`, and the optional `/auth/*` and `/sync` account routes. See [worker/README.md](worker/README.md).
+- **Xaman:** payloads are created for the selected network (XRPL or Xahau, `NetworkID 21337`). Setup and xApp notes are in [docs/XAMAN-SETUP.md](docs/XAMAN-SETUP.md) and [docs/XAMAN_XAPP.md](docs/XAMAN_XAPP.md).
 
 Data sources are modules under `src/sources/` behind a shared `DataSource` interface: `dex` (XRPL and Xahau) and `calc` (on-chart calculations). They are registered in `src/sources/index.ts` — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
