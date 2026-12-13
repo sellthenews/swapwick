@@ -379,10 +379,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   /** Live book only. The published snapshot is for the first paint, not a later quote. */
-  async function refreshLiveBook(): Promise<boolean> {
+  /** `urgent` jumps the shared ledger queue. Only the sign review asks for it. */
+  async function refreshLiveBook(urgent = false): Promise<boolean> {
     const seq = pairSeq;
     try {
-      const next = await fetchOrderBook(ledger, base, quote, 60, true);
+      const next = await fetchOrderBook(ledger, base, quote, 60, true, urgent);
       if (seq !== pairSeq) return false;
       book = next;
       bookErr = '';
@@ -702,7 +703,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   /** Fresh book and the account, both started together and capped. The book must succeed. */
   async function awaitSignInputs(): Promise<boolean> {
     // One quiet retry: a first request that dies on a stale link should not block the sign.
-    const bookP = refreshLiveBook().then((ok) => (ok ? true : refreshLiveBook()));
+    const bookP = refreshLiveBook(true).then((ok) => (ok ? true : refreshLiveBook(true)));
     const acctP = account?.exists ? Promise.resolve() : loadAccount();
     const [gotBook] = await Promise.all([
       within(BOOK_REVIEW_MS, bookP.then((ok) => { if (!ok) throw new Error('book'); })),
