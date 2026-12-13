@@ -128,6 +128,13 @@ function quoteCode(quote: string | null): string {
  * `payToken`: the taker pays the token and gets the quote (bids). Both sides make the mid; otherwise the bid, then the ask.
  */
 export function midFromOffers(payQuote: readonly OfferLike[], payToken: readonly OfferLike[], currency: string, quote: string | null = null): number | null {
+  const { bid, ask } = bookTouch(payQuote, payToken, currency, quote);
+  const mid = ask != null && bid != null ? (ask + bid) / 2 : (bid ?? ask);
+  return mid != null && Number.isFinite(mid) && mid > 0 ? mid : null;
+}
+
+/** Best bid and best ask, in quote units per token. Spent offers (a price of 0) are skipped. */
+export function bookTouch(payQuote: readonly OfferLike[], payToken: readonly OfferLike[], currency: string, quote: string | null = null): { bid: number | null; ask: number | null } {
   const q = quoteCode(quote);
   let ask: number | null = null;
   for (const offer of payQuote) {
@@ -146,8 +153,27 @@ export function midFromOffers(payQuote: readonly OfferLike[], payToken: readonly
     if (!(px > 0) || !Number.isFinite(px)) continue;
     if (bid == null || px > bid) bid = px;
   }
-  const mid = ask != null && bid != null ? (ask + bid) / 2 : (bid ?? ask);
-  return mid != null && Number.isFinite(mid) && mid > 0 ? mid : null;
+  return { bid, ask };
+}
+
+/** Above this ask/bid ratio the book mid says little about what the token sells for. */
+export const WIDE_SPREAD = 1.1;
+
+/**
+ * The price one token is marked at. A tight book: the mid. A wide book: the AMM price, kept between bid and ask;
+ * with no AMM, the bid (what a sale gets). One side only: that side, as before.
+ */
+export function markFromTouch(touch: { bid: number | null; ask: number | null }, amm: number | null): number | null {
+  const { bid, ask } = touch;
+  let px: number | null;
+  if (bid != null && ask != null) {
+    if (ask / bid <= WIDE_SPREAD) px = (bid + ask) / 2;
+    else if (amm != null && amm > 0 && Number.isFinite(amm)) px = Math.min(ask, Math.max(bid, amm));
+    else px = bid;
+  } else {
+    px = bid ?? ask;
+  }
+  return px != null && Number.isFinite(px) && px > 0 ? px : null;
 }
 
 /** Quote units per token from an `amm_info` result for the pair (token, quote). */
@@ -179,10 +205,24 @@ async function priceAgainst(token: PriceToken, quote: PriceToken | null, net: Pr
     offers({ taker_gets: assetOf(token), taker_pays: quoteAsset }),
     offers({ taker_gets: quoteAsset, taker_pays: assetOf(token) }),
   ]);
-  const mid = midFromOffers(payQuote, payToken, token.currency, quote ? quote.currency : null);
+  const touch = bookTouch(payQuote, payToken, token.currency, quote ? quote.currency : null);
+  const ammSpot = async (): Promise<number | null> => {
+    const info = await rpc('amm_info', { asset: assetOf(token), asset2: quoteAsset, ledger_index: 'validated' });
+    return spotFromAmm(info, token.currency, quote ? quote.currency : null);
+  };
+  const wide = touch.bid != null && touch.ask != null && touch.ask / touch.bid > WIDE_SPREAD;
+  if (wide && net.amm) {
+    let spot: number | null = null;
+    try {
+      spot = await ammSpot();
+    } catch {
+      spot = null;
+    }
+    return markFromTouch(touch, spot);
+  }
+  const mid = markFromTouch(touch, null);
   if (mid != null || !net.amm) return mid;
-  const info = await rpc('amm_info', { asset: assetOf(token), asset2: quoteAsset, ledger_index: 'validated' });
-  return spotFromAmm(info, token.currency, quote ? quote.currency : null);
+  return ammSpot();
 }
 
 export class BudgetExceeded extends Error {}

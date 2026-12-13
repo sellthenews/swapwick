@@ -42,7 +42,7 @@ import { formatAmountInput, parseAmount } from './amount';
 import { NETWORK_FEE_DROPS, priceImpactPct, protectivePrice, swapOffer, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
 import { clearWatchedAddresses } from './account-scope';
 import { formatDistancePct, groupOrders, type OrderGroup, type OrderOffer, type PricedOrder } from './order-groups';
-import { computePnl, limitSellProfit, parseWalletTx, unrealizedFromHoldings, xrpPerTokenFromOffers, type CostLot, type LimitSell, type ParsedWalletTx, type PnlReport } from './wallet-pnl';
+import { computePnl, limitSellProfit, parseWalletTx, unrealizedFromHoldings, xrpPerTokenFromOffers, bookTouchFromOffers, markFromTouch, WIDE_SPREAD, type CostLot, type LimitSell, type ParsedWalletTx, type PnlReport } from './wallet-pnl';
 import { ensureWalletPnl, latestPnlReport, onPnlReport } from './wallet-ui';
 import { xahauTokenInfo } from './xahau-pairs';
 import { pinNativeFirst, isNativeCode } from './native-first';
@@ -1340,7 +1340,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       body.scrollTop = top;
     };
     type BookOffer = Parameters<typeof xrpPerTokenFromOffers>[0][number];
-    const bookMid = async (base: { currency: string; issuer: string }, quote: { currency: string }, code: string, quoteCode: string): Promise<number | null> => {
+    const bookTouch = async (base: { currency: string; issuer: string }, quote: { currency: string }, code: string, quoteCode: string): Promise<{ bid: number | null; ask: number | null }> => {
       const [payQuote, payBase] = await Promise.all([
         ledgerRpc<{ offers?: BookOffer[] }>(net, 'book_offers', {
           taker_gets: base,
@@ -1355,8 +1355,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           ledger_index: 'validated',
         }),
       ]);
-      const mid = xrpPerTokenFromOffers(payQuote.offers ?? [], payBase.offers ?? [], code, quoteCode);
-      return mid != null && mid > 0 ? mid : null;
+      return bookTouchFromOffers(payQuote.offers ?? [], payBase.offers ?? [], code, quoteCode);
     };
     const spot = (info: Record<string, unknown>, code: string, quoteCode: string): { px: number | null; amm: string | null } => {
       const snap = parseAmmInfo(info, native);
@@ -1381,11 +1380,16 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     };
     const against = async (base: { currency: string; issuer: string }, quote: { currency: string; issuer?: string }, code: string, quoteCode: string, quoteIsNative: boolean): Promise<number | null> => {
       let bookFailed = false;
+      let touch: { bid: number | null; ask: number | null } = { bid: null, ask: null };
       try {
-        const mid = await bookMid(base, quote, code, quoteCode);
-        if (mid != null) return mid;
+        touch = await bookTouch(base, quote, code, quoteCode);
       } catch {
         bookFailed = true;
+      }
+      const wide = touch.bid != null && touch.ask != null && touch.ask / touch.bid > WIDE_SPREAD;
+      if (!wide) {
+        const mid = markFromTouch(touch, null);
+        if (mid != null) return mid;
       }
       try {
         const info = await ledgerRpc<Record<string, unknown>>(net, 'amm_info', {
@@ -1394,16 +1398,19 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           ledger_index: 'validated',
         });
         const found = spot(info, code, quoteCode);
+        // A wide book is marked at the AMM price, kept between bid and ask.
+        if (wide) return markFromTouch(touch, found.px);
         if (found.px != null && found.px > 0) return found.px;
         if (found.amm) {
           const traded = await lastTrade(found.amm, quoteIsNative);
           if (traded != null) return traded;
         }
       } catch (err) {
+        if (wide) return markFromTouch(touch, null);
         if (bookFailed) throw err;
         return null;
       }
-      return null;
+      return wide ? markFromTouch(touch, null) : null;
     };
     const rlusd = { currency: encodeXrplCurrency('RLUSD'), issuer: 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De' };
     let rlusdXrp: number | null = null;
