@@ -54,7 +54,7 @@ test('offers above the trust line fill best price first', () => {
   assert.equal(result.lines[0]!.basisFilled, 10);
 });
 
-test('gift quantity is filled first and its proceeds are not booked', () => {
+test('gift quantity is filled first and its whole price is profit', () => {
   const result = limitSellProfit({
     native: 'XRP',
     offers: [sell(20, 80)],
@@ -62,8 +62,8 @@ test('gift quantity is filled first and its proceeds are not booked', () => {
     lots: [lot({ currency: 'USD', basisQty: 5, basisPerUnit: 1, giftQty: 10 })],
     priceOf: () => null,
   });
-  // Cap 12: 10 gift book nothing, then 2 at (4-1).
-  assert.equal(result.profit, 6);
+  // Cap 12: 10 given tokens at 4 each (40), then 2 at (4-1) = 6.
+  assert.equal(result.profit, 46);
   assert.equal(result.lines[0]!.filledQty, 12);
   assert.equal(result.lines[0]!.basisFilled, 2);
 });
@@ -80,7 +80,7 @@ test('a token received for the sell is converted at the live price', () => {
   assert.equal(result.profit, 6);
 });
 
-test('unrealized marks only the trust-line quantity that has a cost', () => {
+test('unrealized values given tokens in full and marks the rest against cost', () => {
   const value = unrealizedFromHoldings({
     balances: [
       { currency: 'USD', issuer: ISSUER, qty: 12 },
@@ -92,5 +92,6 @@ test('unrealized marks only the trust-line quantity that has a cost', () => {
     ],
     priceOf: () => 3,
   });
-  assert.equal(value, 20);
+  // USD: 2 given x 3 = 6, plus 10 x (3-1) = 20. DROP: 8 given x 3 = 24.
+  assert.equal(value, 50);
 });

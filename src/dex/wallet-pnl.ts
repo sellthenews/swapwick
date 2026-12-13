@@ -8,10 +8,10 @@
  */
 
 import { ledgerRpc } from '../sources/ledger-rpc';
+import { isWideBook, markFromTouch } from '../sources/book-mark';
 import { amountValue, getDexNetwork, loadDexNetworkId, rippleToUnix, type LedgerAmount } from '../sources/dex-networks';
 import { CLASSIC_ADDRESS_RE, decodeXrplCurrency, encodeXrplCurrency } from '../sources/ledger-tokens';
 import { createXrplRpc, iterateAccountTx, type XrplRpc } from './xrpl-nodes';
-import { mergeHoldings } from './order-groups';
 import { defaultTxCache, mergeHistory, planHistoryFetch, PNL_CACHE_VERSION, type HistoryCache, type TxCacheStore } from './tx-cache';
 
 /** Public maker resting on the XRP/RLUSD book. Confirmed on the XRPScan API (active AccountRoot, OfferCreate history). Not a personal wallet. */
@@ -744,7 +744,7 @@ function isNativeAsset(currency: string, issuer: string, native: string): boolea
 /**
  * Profit open limit sells would book if they filled at their limit.
  * Best price first, and never more than the trust-line balance.
- * Gift quantity is consumed first and its proceeds are not booked.
+ * Gift quantity is consumed first. It cost nothing, so its proceeds are all profit.
  * Buys (the account gives the native asset) add nothing.
  */
 export function limitSellProfit(input: {
@@ -798,6 +798,7 @@ export function limitSellProfit(input: {
       take -= giftTake;
       filled += giftTake;
       room -= giftTake;
+      lineProfit += piece.perUnit * giftTake;
       if (take > EPS && hasBasis && basisLeft > EPS) {
         const basisTake = Math.min(take, basisLeft, room);
         if (basisTake > EPS) {
@@ -830,10 +831,15 @@ export function unrealizedFromHoldings(input: {
   for (const line of input.balances) {
     if (!(line.qty > EPS)) continue;
     const lot = input.lots.find((item) => item.currency === line.currency && item.issuer === line.issuer);
-    if (!lot || !(lot.basisQty > EPS) || lot.basisPerUnit == null || !Number.isFinite(lot.basisPerUnit)) continue;
+    if (!lot) continue;
     const px = input.priceOf(line.currency, line.issuer);
     if (px == null || !Number.isFinite(px) || px < 0) continue;
-    sum += (px - lot.basisPerUnit) * Math.min(line.qty, lot.basisQty);
+    // Given tokens cost nothing, so their whole value is profit. The rest is marked against the average cost.
+    const gift = Math.min(line.qty, Math.max(0, lot.giftQty));
+    sum += px * gift;
+    if (lot.basisQty > EPS && lot.basisPerUnit != null && Number.isFinite(lot.basisPerUnit)) {
+      sum += (px - lot.basisPerUnit) * Math.min(Math.max(0, line.qty - gift), lot.basisQty);
+    }
   }
   return sum;
 }
@@ -1278,25 +1284,22 @@ function takeBasis(engine: Engine, leg: Leg): { basis: number; estimated: boolea
 function sell(engine: Engine, leg: Leg, proceedsXrp: number, estimated: boolean, tx: ParsedWalletTx): PnlTrade | null {
   const token = tokenOf(engine, leg.currency, leg.issuer);
   const qty = Math.abs(leg.delta);
+  if (!(qty > EPS)) return null;
+  // Tokens that were given (airdrop, transfer in) are sold first. They cost nothing, so what they fetch is profit.
   const giftTake = Math.min(qty, Math.max(0, token.gift));
   token.gift -= giftTake;
   token.qty -= giftTake;
   const tradeQty = qty - giftTake;
-  if (!(tradeQty > EPS)) {
-    snap(token);
-    return null;
-  }
   const known = Math.min(tradeQty, Math.max(0, token.qty));
   const avg = token.qty > EPS ? token.cost / token.qty : 0;
   const basis = avg * known;
-  const proceeds = proceedsXrp * (tradeQty / qty);
   const basisEstimated = estimated || token.estimatedBasis;
-  const pnl = proceeds - basis;
+  const pnl = proceedsXrp - basis;
   token.realized += pnl;
   token.qty -= known;
   token.cost -= basis;
-  token.sold += tradeQty;
-  token.soldXrp += proceeds;
+  token.sold += qty;
+  token.soldXrp += proceedsXrp;
   snap(token);
   const trade: PnlTrade = {
     hash: tx.hash,
@@ -1305,8 +1308,8 @@ function sell(engine: Engine, leg: Leg, proceedsXrp: number, estimated: boolean,
     currency: leg.currency,
     issuer: leg.issuer,
     side: 'sell',
-    qty: tradeQty,
-    proceedsXrp: proceeds,
+    qty,
+    proceedsXrp,
     basisXrp: basis,
     pnlXrp: pnl,
     pnlUsd: null,
@@ -1689,7 +1692,7 @@ export function computePnl(input: ComputePnlInput): PnlReport {
     const giftHeld = Math.min(held, Math.max(0, token.gift));
     const tradeHeld = Math.min(tradeQty, Math.max(0, held - giftHeld));
     let unrealized = 0;
-    if (mark != null && mark > 0 && Number.isFinite(mark)) unrealized = (mark - avg) * tradeHeld;
+    if (mark != null && mark > 0 && Number.isFinite(mark)) unrealized = (mark - avg) * tradeHeld + mark * giftHeld;
     const invested = token.boughtXrp;
     const pnl = token.realized + unrealized;
     const tokenTrades = engine.trades.filter((trade) => trade.currency === token.currency && trade.issuer === token.issuer);
@@ -1836,6 +1839,23 @@ async function rpcQuiet<T>(rpc: XrplRpc, command: string, params: Record<string,
   }
 }
 
+/** XRP per token from an `amm_info` result for the pair (token, XRP). */
+export function ammSpotXrp(info: { amm?: { amount?: unknown; amount2?: unknown } } | null, currency: string): number | null {
+  const side = (a: unknown): { currency: string; value: number } | null => {
+    if (typeof a === 'string') return Number.isFinite(Number(a)) ? { currency: 'XRP', value: Number(a) / 1e6 } : null;
+    const o = a as { currency?: string; value?: string } | null;
+    return o && typeof o.currency === 'string' ? { currency: decodeXrplCurrency(o.currency), value: Number(o.value) } : null;
+  };
+  const a = side(info?.amm?.amount);
+  const b = side(info?.amm?.amount2);
+  if (!a || !b) return null;
+  const xrpSide = a.currency === 'XRP' ? a : b.currency === 'XRP' ? b : null;
+  const tokenSide = a.currency === currency ? a : b.currency === currency ? b : null;
+  if (!xrpSide || !tokenSide || !(xrpSide.value > 0) || !(tokenSide.value > 0)) return null;
+  const px = xrpSide.value / tokenSide.value;
+  return Number.isFinite(px) && px > 0 ? px : null;
+}
+
 async function discoverMarket(
   rpc: XrplRpc,
   address: string,
@@ -1868,25 +1888,7 @@ async function discoverMarket(
       }
       marker = res.marker;
     }
-    if (balances) {
-      const escrow: Holding[] = [];
-      let offerMarker: unknown;
-      for (let page = 0; page < 20; page++) {
-        const params: Record<string, unknown> = { account: address, ledger_index: 'validated', limit: 400 };
-        if (offerMarker) params.marker = offerMarker;
-        const book = await rpcQuiet<{ offers?: Array<{ taker_gets?: LedgerAmount; taker_gets_funded?: LedgerAmount }>; marker?: unknown }>(rpc, 'account_offers', params, signal);
-        if (!book) break;
-        for (const offer of book.offers ?? []) {
-          const gets = amountValue(offer.taker_gets_funded ?? offer.taker_gets, 'XRP');
-          if (!gets || gets.currency === 'XRP' || !(gets.value > 0)) continue;
-          escrow.push({ currency: decodeXrplCurrency(gets.currency), issuer: gets.issuer ?? '', qty: gets.value });
-        }
-        if (!book.marker) break;
-        offerMarker = book.marker;
-      }
-      // Tokens sold in resting offers are escrowed off the trust line. They are still owned.
-      balances = mergeHoldings(balances, escrow);
-    }
+    // account_lines already includes tokens that sit in resting sell offers. An offer locks nothing on XRPL, so offers are not added again.
   }
 
   const ledger = await rpcQuiet<{ ledger_index?: number; ledger?: { ledger_index?: number } }>(rpc, 'ledger', { ledger_index: 'validated', transactions: false }, signal);
@@ -1952,7 +1954,14 @@ async function discoverMarket(
       rpcQuiet<{ offers?: OfferLike[] }>(rpc, 'book_offers', { taker_gets: spec, taker_pays: xrp, limit: 20, ledger_index: 'validated' }, signal),
       rpcQuiet<{ offers?: OfferLike[] }>(rpc, 'book_offers', { taker_gets: xrp, taker_pays: spec, limit: 20, ledger_index: 'validated' }, signal),
     ]);
-    const px = xrpPerTokenFromOffers(asks?.offers ?? [], bids?.offers ?? [], row.currency);
+    const touch = bookTouchFromOffers(asks?.offers ?? [], bids?.offers ?? [], row.currency);
+    // Same rule as the portfolio price: a tight book is marked at the mid; a wide one at the AMM price between bid and ask.
+    let spot: number | null = null;
+    if (isWideBook(touch) || (touch.bid == null && touch.ask == null)) {
+      const info = await rpcQuiet<{ amm?: { amount?: unknown; amount2?: unknown } }>(rpc, 'amm_info', { asset: spec, asset2: xrp, ledger_index: 'validated' }, signal);
+      spot = ammSpotXrp(info, row.currency);
+    }
+    const px = markFromTouch(touch, spot) ?? spot;
     if (px && px > 0) marks[assetKey(row)] = px;
   }
   return { samples, marks, balances, currentRlusdPerXrp, currentLedger };

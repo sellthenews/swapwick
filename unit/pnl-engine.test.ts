@@ -20,6 +20,7 @@ import {
   xrpPerTokenFromOffers,
   markFromTouch,
   bookTouchFromOffers,
+  ammSpotXrp,
   RLUSD_AMM_ACCOUNT,
   RLUSD_ISSUER,
   type ParsedWalletTx,
@@ -208,7 +209,8 @@ test('tokens received with nothing spent are airdrops, and sending them is not a
   assert.equal(drop.bought, 0);
   assert.equal(drop.avgBuy, null);
   assert.equal(drop.remaining, 10);
-  assert.equal(drop.unrealizedXrp, 0);
+  // Given tokens cost nothing, so their whole value is profit: 10 x 2.
+  assert.equal(drop.unrealizedXrp, 20);
   assert.equal(drop.roiPct, null);
   assert.equal(bought.winRate, null);
 
@@ -225,11 +227,13 @@ test('tokens received with nothing spent are airdrops, and sending them is not a
   assert.equal(row(sold, 'USD').realizedXrp, 60);
   assert.equal(row(sold, 'USD').remaining, 0);
   const dumped = row(sold, 'DROP');
-  assert.equal(dumped.realizedXrp, 0);
+  // Selling given tokens for 5 XRP is a 5 XRP profit.
+  assert.equal(dumped.realizedXrp, 5);
   assert.equal(dumped.avgBuy, null);
   assert.deepEqual(dumped.flags, ['airdrop/transfer']);
   assert.equal(sold.bestTrade?.pnlXrp, 60);
-  assert.equal(sold.worstTrade?.basisXrp, 30);
+  assert.equal(sold.worstTrade?.pnlXrp, 5);
+  assert.equal(sold.worstTrade?.basisXrp, 0);
 });
 
 test('a payment that only sends tokens and XRP is not a sale', () => {
@@ -250,7 +254,8 @@ test('a payment that only sends tokens and XRP is not a sale', () => {
   assert.equal(usd.basisQty, 10);
   assert.equal(usd.giftQty, 2);
   assert.equal(usd.basisPerUnit, 1);
-  assert.equal(usd.unrealizedXrp, 20);
+  // 10 with a cost of 1 marked at 3 is +20, and the 2 given tokens are worth 2 x 3 = 6 on top.
+  assert.equal(usd.unrealizedXrp, 26);
   assert.equal(report.closedTrades, 0);
 });
 
@@ -284,8 +289,8 @@ test('a plain transfer out and back carries the average cost', () => {
   });
   const sold = row(extra, 'USD');
   assert.equal(sold.basisRestored, 10);
-  // The sale takes the 4 gifted tokens first and does not book them. The other 6 use the restored cost of 2.
-  assert.equal(sold.realizedXrp, 6);
+  // The sale takes the 4 given tokens first (cost 0, 12 XRP of the 30). The other 6 use the restored cost of 2 (18 - 12 = 6).
+  assert.equal(sold.realizedXrp, 18);
   assert.equal(extra.closedTrades, 1);
 
   const gifted = computePnl({
@@ -301,7 +306,7 @@ test('a plain transfer out and back carries the average cost', () => {
   assert.equal(gift.basisRestored, 0);
   assert.equal(gift.basisQty, 0);
   assert.equal(gift.giftQty, 8);
-  assert.equal(gift.unrealizedXrp, 0);
+  assert.equal(gift.unrealizedXrp, 32);
 });
 
 test('live balances override the reconstructed remainder', () => {
@@ -852,6 +857,100 @@ test('discover reads balances, the RLUSD book, and token marks from the nodes', 
   close(final.unrealizedUsd ?? 0, 4.999994);
   assert.equal(final.historyComplete, true);
   assert.equal(final.settled, true);
+});
+
+function buyRaw(): unknown {
+  return {
+    hash: 'BUY2',
+    ledger_index: 1000,
+    tx: { TransactionType: 'OfferCreate', Account: ADDR, Fee: '12', date: 800_000_000 },
+    meta: {
+      TransactionResult: 'tesSUCCESS',
+      AffectedNodes: [
+        { ModifiedNode: { LedgerEntryType: 'AccountRoot', FinalFields: { Account: ADDR, Balance: '100000000' }, PreviousFields: { Balance: '110000012' } } },
+        {
+          ModifiedNode: {
+            LedgerEntryType: 'RippleState',
+            FinalFields: {
+              Balance: { currency: 'USD', issuer: ADDR, value: '10' },
+              HighLimit: { currency: 'USD', issuer: ISSUER, value: '0' },
+              LowLimit: { currency: 'USD', issuer: ADDR, value: '100' },
+            },
+            PreviousFields: { Balance: { currency: 'USD', issuer: ADDR, value: '0' } },
+          },
+        },
+      ],
+    },
+  };
+}
+
+function marketRpc(opts: { asks: unknown[]; bids: unknown[]; amm?: unknown }): XrplRpc {
+  return {
+    async request(command, params) {
+      if (command === 'account_tx' && params?.account === ADDR) return { transactions: [buyRaw()] };
+      if (command === 'account_tx') return { transactions: [] };
+      if (command === 'account_lines') return { lines: [{ currency: 'USD', account: ISSUER, balance: '10' }] };
+      // The same 10 USD is also on sale. The trust line already counts it.
+      if (command === 'account_offers') return { offers: [{ taker_gets: { currency: 'USD', issuer: ISSUER, value: '10' }, taker_pays: '50000000' }] };
+      if (command === 'ledger') return { ledger_index: 5000 };
+      if (command === 'amm_info') return opts.amm ?? { error: 'actNotFound' };
+      if (command === 'book_offers') {
+        const gets = params?.taker_gets as { currency?: string };
+        const pays = params?.taker_pays as { currency?: string };
+        if (gets?.currency === 'XRP' && pays?.currency?.startsWith('524C')) return { offers: [{ TakerGets: '2000000', TakerPays: { currency: 'RLUSD', issuer: RLUSD_ISSUER, value: '1' } }] };
+        if (gets?.currency?.startsWith('524C')) return { offers: [{ TakerGets: { currency: 'RLUSD', issuer: RLUSD_ISSUER, value: '1' }, TakerPays: '2000000' }] };
+        if (pays?.currency === 'XRP') return { offers: opts.asks };
+        return { offers: opts.bids };
+      }
+      return {};
+    },
+    close() {},
+  };
+}
+
+const usd = (value: string) => ({ currency: 'USD', issuer: ISSUER, value });
+
+test('tokens sitting in resting sell offers are not counted twice in the PnL balance', async () => {
+  const rpc = marketRpc({
+    asks: [{ TakerGets: usd('10'), TakerPays: '21000000' }],
+    bids: [{ TakerGets: '20000000', TakerPays: usd('10') }],
+  });
+  const results: PnlReport[] = [];
+  await streamPnl(ADDR, { result: (report) => results.push(report) }, { cache: memoryTxCache<ParsedWalletTx>(), rpc, discover: true, maxRateSamples: 1 });
+  assert.equal(row(results.at(-1)!, 'USD').remaining, 10);
+});
+
+test('a wide book is marked at the AMM price, so PnL and the portfolio use one price', async () => {
+  // bid 1 XRP, ask 3 XRP per USD: a mid of 2 says little. The pool holds 100 XRP and 40 USD, 2.5 XRP each.
+  const rpc = marketRpc({
+    asks: [{ TakerGets: usd('10'), TakerPays: '30000000' }],
+    bids: [{ TakerGets: '10000000', TakerPays: usd('10') }],
+    amm: { amm: { amount: '100000000', amount2: usd('40') } },
+  });
+  const results: PnlReport[] = [];
+  await streamPnl(ADDR, { result: (report) => results.push(report) }, { cache: memoryTxCache<ParsedWalletTx>(), rpc, discover: true, maxRateSamples: 1 });
+  const held = row(results.at(-1)!, 'USD');
+  // bought 10 USD for 10 XRP (1 each), marked at 2.5 -> +15 XRP. The old mid of 2 gave +10.
+  close(held.unrealizedXrp, 15, 1e-3);
+});
+
+test('a tight book keeps the mid, and a wide book with no AMM is marked at the bid', async () => {
+  const tight = marketRpc({ asks: [{ TakerGets: usd('10'), TakerPays: '21000000' }], bids: [{ TakerGets: '20000000', TakerPays: usd('10') }] });
+  const wideNoAmm = marketRpc({ asks: [{ TakerGets: usd('10'), TakerPays: '30000000' }], bids: [{ TakerGets: '10000000', TakerPays: usd('10') }] });
+  const run = async (rpc: XrplRpc) => {
+    const results: PnlReport[] = [];
+    await streamPnl(ADDR, { result: (report) => results.push(report) }, { cache: memoryTxCache<ParsedWalletTx>(), rpc, discover: true, maxRateSamples: 1 });
+    return row(results.at(-1)!, 'USD').unrealizedXrp;
+  };
+  close(await run(tight), 10.5, 1e-3);
+  close(await run(wideNoAmm), 0, 1e-3);
+});
+
+test('ammSpotXrp reads either side order and ignores a pool without XRP', () => {
+  close(ammSpotXrp({ amm: { amount: '100000000', amount2: usd('40') } }, 'USD') ?? 0, 2.5);
+  close(ammSpotXrp({ amm: { amount: usd('40'), amount2: '100000000' } }, 'USD') ?? 0, 2.5);
+  assert.equal(ammSpotXrp({ amm: { amount: usd('40'), amount2: { currency: 'EUR', issuer: ISSUER, value: '5' } } }, 'USD'), null);
+  assert.equal(ammSpotXrp(null, 'USD'), null);
 });
 
 test('a stale cache version is ignored', async () => {
