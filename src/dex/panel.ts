@@ -1961,7 +1961,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         const got = num(recvEl);
         const back = side === 'sell' ? got / price : got * price;
         payEl.value = got > 0 && Number.isFinite(back) && back > 0 ? formatAmountInput(back, 8) : '';
-      } else if (active === payEl) {
+      } else {
+        // Typing in Pay, or a tap on the balance button, both drive Receive from Pay.
         const got = side === 'sell' ? pay * price : pay / price;
         recvEl.value = pay > 0 && Number.isFinite(got) && got > 0 ? formatAmountInput(got, 8) : '';
       }
