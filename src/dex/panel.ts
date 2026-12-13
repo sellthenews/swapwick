@@ -1590,7 +1590,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const share = known > 0 && row.xrp != null ? (row.xrp / known) * 100 : 0;
       const pnlClass = row.pnl == null ? '' : row.pnl >= 0 ? 'up' : 'down';
       const key = row.issuer ? `${encodeXrplCurrency(row.name)}.${row.issuer}` : row.currency;
-      const worth = row.xrp == null ? '—' : `${fmt(row.xrp)} ${native}`;
+      const worth = row.xrp == null ? '—' : `<span class="hold-worth">${fmt(row.xrp)}</span> ${native}`;
       const pnlText = row.pnl == null ? '—' : `${row.pnl >= 0 ? '+' : ''}${fmt(row.pnl)} ${native}`;
       const roiText = row.roi == null ? '' : `${row.roi >= 0 ? '+' : ''}${row.roi.toFixed(1)}%`;
       const quote = native === 'XAH' ? 'XAH' : 'XRP';
@@ -1600,7 +1600,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         <div class="hold-main">
           <strong>${escapeHtml(row.name)}</strong>
           <span class="dex-muted">${escapeHtml(row.issuer ? short(row.issuer) : native)}</span>
-          <p class="hold-worth">${escapeHtml(t('acct.worth'))}: ${worth}</p>
+          <p>${escapeHtml(t('acct.worth'))}: ${worth}</p>
           <span class="dex-muted">${fmt(row.amount)} ${escapeHtml(row.name)}</span>
           <span class="hold-bar" title="${share.toFixed(1)}%"><i style="width:${Math.min(100, share)}%"></i></span>
         </div>
