@@ -683,6 +683,9 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   const REVIEW_MS = 2500;
+  /** A book from the last few seconds is accepted when a fresh one cannot be had. The offer carries its own price limit. */
+  const RECENT_BOOK_MS = 20_000;
+
   /** A fresh book may need a reconnect or another node after a long session. Give it more room than the account. */
   const BOOK_REVIEW_MS = 8000;
 
@@ -709,7 +712,9 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       within(BOOK_REVIEW_MS, bookP.then((ok) => { if (!ok) throw new Error('book'); })),
       within(REVIEW_MS, acctP),
     ]);
-    return gotBook;
+    if (gotBook) return true;
+    // The ledger fills at the live book when the offer lands. Our price only sets the limit, so a book a few seconds old is fine.
+    return Boolean(book && Number.isFinite(book.at) && Date.now() - book.at <= RECENT_BOOK_MS);
   }
 
   function slipFraction(form: HTMLFormElement): number {
