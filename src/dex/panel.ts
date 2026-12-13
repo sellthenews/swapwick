@@ -782,9 +782,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function amountCard(label: string, name: string, asset: Asset, balance: number | null, extra = '', selectName?: string, choices?: Asset[]): string {
     return `<div class="pay-card">
       <div class="pay-label">${escapeHtml(label)}</div>
-      <div class="pay-row"><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0" /><span class="pay-unit">${escapeHtml(code(asset))}</span>${tokenPill(asset, selectName, choices)}</div>
+      <div class="pay-row"><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0" />${tokenPill(asset, selectName, choices)}</div>
       ${name === 'pay' ? '<div data-spend-note></div>' : ''}
-      <div class="pay-bal">${escapeHtml(t('dex.balance'))}: ${balance == null ? '—' : fmt(balance)}</div>
+      ${name === 'pay' && balance != null
+        ? `<button type="button" class="pay-bal pay-bal-btn" data-pay-bal>${escapeHtml(t('dex.balance'))}: ${fmt(balance)}</button>`
+        : `<div class="pay-bal">${escapeHtml(t('dex.balance'))}: ${balance == null ? '—' : fmt(balance)}</div>`}
       ${extra}
     </div>`;
   }
@@ -2810,6 +2812,23 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         if (form.dataset.dexForm === 'trade') limitEdit = side === 'buy' ? 'total' : 'amount';
         if (form.dataset.dexForm === 'swap') paintSwapQuote(form);
         else updateEstimate();
+      }
+      return;
+    }
+    const payBal = el.closest<HTMLButtonElement>('[data-pay-bal]');
+    if (payBal) {
+      const form = payBal.closest<HTMLFormElement>('form');
+      const input = form?.querySelector<HTMLInputElement>('[name="pay"]');
+      if (input && form) {
+        const isSwap = form.dataset.dexForm === 'swap';
+        const asset = isSwap ? swapSelection(form).from : side === 'buy' ? quote : base;
+        const max = spendableOf(asset) ?? balanceOf(asset);
+        if (max != null) {
+          input.value = formatAmountInput(max, 8);
+          if (form.dataset.dexForm === 'trade') limitEdit = side === 'buy' ? 'total' : 'amount';
+          if (isSwap) paintSwapQuote(form);
+          else updateEstimate();
+        }
       }
       return;
     }
