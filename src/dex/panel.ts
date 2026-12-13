@@ -675,6 +675,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   const REVIEW_MS = 2500;
+  /** A fresh book may need a reconnect or another node after a long session. Give it more room than the account. */
+  const BOOK_REVIEW_MS = 8000;
 
   function within(ms: number, work: Promise<unknown>): Promise<boolean> {
     return new Promise((resolve) => {
@@ -692,10 +694,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
 
   /** Fresh book and the account, both started together and capped. The book must succeed. */
   async function awaitSignInputs(): Promise<boolean> {
-    const bookP = refreshLiveBook();
+    // One quiet retry: a first request that dies on a stale link should not block the sign.
+    const bookP = refreshLiveBook().then((ok) => (ok ? true : refreshLiveBook()));
     const acctP = account?.exists ? Promise.resolve() : loadAccount();
     const [gotBook] = await Promise.all([
-      within(REVIEW_MS, bookP.then((ok) => { if (!ok) throw new Error('book'); })),
+      within(BOOK_REVIEW_MS, bookP.then((ok) => { if (!ok) throw new Error('book'); })),
       within(REVIEW_MS, acctP),
     ]);
     return gotBook;
