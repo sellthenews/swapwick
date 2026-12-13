@@ -4,6 +4,7 @@
 /** DEX side panel for the XRP Ledger and Xahau: book, depth, trade, swap, AMM and account. */
 
 import { t, getLang, onLangChange } from '../i18n';
+import { getStocksProxyUrl } from '../config';
 import { assetIconHtml, hydrateAssetIcons } from '../asset-icon';
 import { escapeHtml } from '../html';
 import { ledgerRpc, parseAmmInfo, tradesFromAccountTx } from '../sources/ledger-rpc';
@@ -12,6 +13,7 @@ import { lookupDexPair } from '../sources/dex';
 import { CLASSIC_ADDRESS_RE, DEFAULT_PAIRS, decodeXrplCurrency, encodeXrplCurrency, type DexPairRef } from '../sources/ledger-tokens';
 import { depthCurve, estimateFill, fetchOrderBook, groupLevels, spread, type OrderBook } from './book';
 import { snapshotOrderBook } from './market-snapshot';
+import { fetchServerPrices, serverPriceKey } from './server-prices';
 import { priceDecimals } from '../ohlc-legend';
 import { afterCandleLoad } from '../sources/candle-priority';
 import { fetchAccount, fetchHistory, fetchOpenOffers, HISTORY_PAGE, maxSpendable, mergeHistoryPages, nativeOutXrp, readHoldingsCache, spendableNative, writeHoldingsCache, type AccountSnapshot, type HistoryRow, type OpenOffer } from './account';
@@ -1425,20 +1427,48 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const drops = typeof raw === 'string' ? Number(raw) : Number(raw.value);
       return Number.isFinite(drops) && drops > 0 ? drops / 1_000_000 : null;
     };
+    // One request to the Worker prices most tokens at once (book, AMM, bridge route; shared and cached there).
+    // Whatever it could not price falls through to the per-token path below, exactly as before.
+    const wire = (spec: { currency: string; issuer: string }) => ({ currency: encodeXrplCurrency(spec.currency), issuer: spec.issuer });
+    const needsPrice = (spec: { currency: string; issuer: string }): boolean => {
+      const known = priceMemory.get(`${ledger}:${spec.currency}.${spec.issuer}`);
+      return !(known && Date.now() - known.at < PRICE_MEMORY_MS);
+    };
+    const fromServer = await fetchServerPrices(getStocksProxyUrl(), ledger, list.filter(needsPrice).map(wire));
+    if (seq !== priceSeq) return false;
+    let serverShown = false;
+    for (const spec of list) {
+      const px = fromServer.get(serverPriceKey(wire(spec)));
+      if (typeof px !== 'number') continue;
+      const key = `${spec.currency}.${spec.issuer}`;
+      priceMemory.set(`${ledger}:${key}`, { px, at: Date.now() });
+      tokenPrices.set(key, px);
+      serverShown = true;
+    }
+    if (serverShown && tab === 'account') {
+      const top = body.scrollTop;
+      render();
+      body.scrollTop = top;
+    }
     let blocked = false;
     for (const spec of list) {
       if (seq !== priceSeq) return false;
       const key = `${spec.currency}.${spec.issuer}`;
       const memKey = `${ledger}:${key}`;
+      // Already shown from the server's answer above (no second render per token).
+      if (typeof fromServer.get(serverPriceKey(wire(spec))) === 'number') continue;
       const remembered = priceMemory.get(memKey);
       if (remembered && Date.now() - remembered.at < PRICE_MEMORY_MS) {
         showPrice(key, remembered.px);
         continue;
       }
-      const iou = { currency: encodeXrplCurrency(spec.currency), issuer: spec.issuer };
+      const answered = fromServer.get(serverPriceKey(wire(spec)));
+      // The server looked at this token and found no book, AMM or bridge route: only pathfinding is left.
+      const serverChecked = answered === null;
+      const iou = wire(spec);
       let px: number | null = null;
       let transport = false;
-      for (let attempt = 0; attempt < 3 && px == null && seq === priceSeq; attempt++) {
+      for (let attempt = 0; attempt < 3 && px == null && !serverChecked && seq === priceSeq; attempt++) {
         try {
           px = await against(iou, xrp, spec.currency, native, true);
           transport = false;
@@ -1449,7 +1479,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           await pause(800 * (attempt + 1));
         }
       }
-      if (px == null && seq === priceSeq && native === 'XRP' && spec.currency !== 'RLUSD') {
+      if (px == null && !serverChecked && seq === priceSeq && native === 'XRP' && spec.currency !== 'RLUSD') {
         try {
           const bridge = await rlusdInXrp();
           if (bridge != null && bridge > 0) {

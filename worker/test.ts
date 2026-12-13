@@ -76,7 +76,7 @@ test('a burst from one IP is rate limited', async () => {
     const headers = new Headers({ Origin: PAGES, 'CF-Connecting-IP': '203.0.113.9' });
     return new Request('https://opencharts-proxy.workers.dev/xaman/config', { headers });
   };
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 240; i++) {
     const res = await handleRequest(burst());
     assert.equal(res.status, 200);
   }
@@ -901,4 +901,242 @@ test('a blocked api.xrpl.to still ranks from the published file and reports the 
   const body = await res.json() as { tokens: { code: string; ammXrp: number }[] };
   assert.equal(body.tokens[0]?.code, 'CRYPTO');
   assert.equal(body.tokens[0]?.ammXrp, 5000000);
+});
+
+/* ---------- XRP token prices (free-plan friendly, cached, partial answers allowed) ---------- */
+
+const PRICE_RLUSD = '524C555344000000000000000000000000000000';
+const PRICE_ISSUER_A = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
+const PRICE_ISSUER_B = 'rXmagwMmnFtVet3uL26Q2iwk287SRvVMJ';
+const PRICE_ISSUER_C = 'rXPMxBeefHGxx2K7g5qmmWq3gFsgawkoa';
+
+test('price token list is validated and bounded', async () => {
+  const { parsePriceTokens, MAX_TOKENS } = await import('./prices.ts');
+  assert.equal(parsePriceTokens(null), null);
+  assert.equal(parsePriceTokens(''), null);
+  assert.equal(parsePriceTokens('MAG'), null);
+  assert.equal(parsePriceTokens(`MAG:notanissuer`), null);
+  assert.equal(parsePriceTokens(`XRP:${PRICE_ISSUER_B}`), null);
+  assert.equal(parsePriceTokens(`MAG:${PRICE_ISSUER_B}:extra`), null);
+  assert.equal(parsePriceTokens(`<b>:${PRICE_ISSUER_B}`), null);
+  const ok = parsePriceTokens(`MAG:${PRICE_ISSUER_B},MAG:${PRICE_ISSUER_B},${PRICE_RLUSD.toLowerCase()}:${PRICE_ISSUER_A}`);
+  assert.deepEqual(ok, [
+    { currency: 'MAG', issuer: PRICE_ISSUER_B },
+    { currency: PRICE_RLUSD, issuer: PRICE_ISSUER_A },
+  ]);
+  const many = Array.from({ length: MAX_TOKENS + 1 }, (_, i) => `T${String(i).padStart(2, '0')}:${PRICE_ISSUER_A}`).join(',');
+  assert.equal(parsePriceTokens(many), null);
+});
+
+test('book mid and AMM spot give XRP per token', async () => {
+  const { midFromOffers, spotFromAmm } = await import('./prices.ts');
+  const ask = { TakerGets: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '100' }, TakerPays: '130000000' };
+  const bid = { TakerGets: '129000000', TakerPays: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '100' } };
+  assert.equal(midFromOffers([ask], [bid], 'MAG'), (1.3 + 1.29) / 2);
+  assert.equal(midFromOffers([ask], [], 'MAG'), 1.3);
+  assert.equal(midFromOffers([], [bid], 'MAG'), 1.29);
+  assert.equal(midFromOffers([], [], 'MAG'), null);
+  assert.equal(midFromOffers([ask], [bid], 'OTHER'), null);
+  const amm = { amm: { amount: '1000000000', amount2: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '500' } } };
+  assert.equal(spotFromAmm(amm, 'MAG'), 2);
+  assert.equal(spotFromAmm({ amm: { amount: '1', amount2: '2' } }, 'MAG'), null);
+});
+
+test('prices route: book price, AMM price, and a failing token is skipped not zero', async () => {
+  resetRateLimit();
+  const calls: string[] = [];
+  const runtime = {
+    fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { method: string; params: Record<string, unknown>[] };
+      const p = payload.params[0]!;
+      const side = (p.taker_gets as { issuer?: string } | undefined)?.issuer ?? (p.taker_pays as { issuer?: string } | undefined)?.issuer ?? (p.asset as { issuer?: string } | undefined)?.issuer;
+      calls.push(`${payload.method}:${side}`);
+      const ok = (result: Record<string, unknown>) =>
+        new Response(JSON.stringify({ result: { status: 'success', ...result } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (side === PRICE_ISSUER_C) throw new Error('node down');
+      if (side === PRICE_ISSUER_A && payload.method === 'book_offers') {
+        const asks = (p.taker_gets as { issuer?: string }).issuer === PRICE_ISSUER_A;
+        return ok({
+          offers: asks
+            ? [{ TakerGets: { currency: PRICE_RLUSD, issuer: PRICE_ISSUER_A, value: '100' }, TakerPays: '130000000' }]
+            : [{ TakerGets: '129000000', TakerPays: { currency: PRICE_RLUSD, issuer: PRICE_ISSUER_A, value: '100' } }],
+        });
+      }
+      if (side === PRICE_ISSUER_B && payload.method === 'book_offers') return ok({ offers: [] });
+      if (side === PRICE_ISSUER_B && payload.method === 'amm_info') {
+        return ok({ amm: { amount: '1000000000', amount2: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '500' } } });
+      }
+      return ok({});
+    },
+  };
+  const query = `t=${PRICE_RLUSD}:${PRICE_ISSUER_A},MAG:${PRICE_ISSUER_B},XPM:${PRICE_ISSUER_C}`;
+  const res = await handleRequest(
+    new Request(`https://opencharts-proxy.workers.dev/dex/xrpl/prices?${query}`, { headers: { Origin: PAGES } }),
+    runtime,
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), PAGES);
+  const body = (await res.json()) as { prices: Record<string, number | null>; skipped: string[] };
+  assert.equal(body.prices[`${PRICE_RLUSD}:${PRICE_ISSUER_A}`], 1.295);
+  assert.equal(body.prices[`MAG:${PRICE_ISSUER_B}`], 2);
+  assert.equal(`XPM:${PRICE_ISSUER_C}` in body.prices, false);
+  assert.deepEqual(body.skipped, [`XPM:${PRICE_ISSUER_C}`]);
+
+  const bad = await handleRequest(new Request('https://opencharts-proxy.workers.dev/dex/xrpl/prices?t=nope', { headers: { Origin: PAGES } }), runtime);
+  assert.equal(bad.status, 400);
+});
+
+test('priceTokens lists tokens it could not look at as skipped', async () => {
+  const { priceTokens, BudgetExceeded } = await import('./prices.ts');
+  let calls = 0;
+  const answer = await priceTokens(
+    ['AAA', 'BBB', 'CCC', 'DDD'].map((currency) => ({ currency, issuer: PRICE_ISSUER_A })),
+    async () => {
+      calls += 1;
+      if (calls > 6) throw new BudgetExceeded();
+      return { offers: [] };
+    },
+  );
+  assert.ok(answer.skipped.length > 0);
+  assert.equal(Object.keys(answer.prices).length + answer.skipped.length, 4);
+  for (const value of Object.values(answer.prices)) assert.equal(value, null);
+});
+
+test('cron fills a KV snapshot for recently used tokens and the route then needs no upstream calls', async () => {
+  resetRateLimit();
+  const kv = new MemoryKV();
+  const env = { ACCOUNTS: kv as unknown as KVNamespace } as Env;
+  let upstream = 0;
+  const runtime = {
+    fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+      upstream += 1;
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { method: string; params: Record<string, unknown>[] };
+      const p = payload.params[0]!;
+      const ok = (result: Record<string, unknown>) =>
+        new Response(JSON.stringify({ result: { status: 'success', ...result } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (payload.method === 'book_offers') {
+        const gets = p.taker_gets as { issuer?: string };
+        return ok({
+          offers: gets.issuer
+            ? [{ TakerGets: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '100' }, TakerPays: '200000000' }]
+            : [{ TakerGets: '198000000', TakerPays: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '100' } }],
+        });
+      }
+      return ok({});
+    },
+  };
+  const url = `https://opencharts-proxy.workers.dev/dex/xrpl/prices?t=MAG:${PRICE_ISSUER_B}`;
+
+  const first = await handleRequest(new Request(url, { headers: { Origin: PAGES } }), runtime, env);
+  const firstBody = (await first.json()) as { source: string; prices: Record<string, number | null> };
+  assert.equal(firstBody.source, 'live');
+  assert.equal(firstBody.prices[`MAG:${PRICE_ISSUER_B}`], 1.99);
+  assert.ok(upstream > 0);
+
+  const { runScheduled } = await import('./index.ts');
+  const ran = await runScheduled(env, runtime);
+  assert.equal(ran.priced, 1);
+
+  resetRateLimit();
+  upstream = 0;
+  const second = await handleRequest(new Request(url, { headers: { Origin: PAGES } }), runtime, env);
+  const secondBody = (await second.json()) as { source: string; prices: Record<string, number | null> };
+  assert.equal(secondBody.source, 'snapshot');
+  assert.equal(secondBody.prices[`MAG:${PRICE_ISSUER_B}`], 1.99);
+  assert.equal(upstream, 0);
+
+  const mixed = await handleRequest(new Request(`${url},XPM:${PRICE_ISSUER_C}`, { headers: { Origin: PAGES } }), runtime, env);
+  assert.equal(((await mixed.json()) as { source: string }).source, 'mixed');
+});
+
+test('seen list writes to KV only when a token is new or old', async () => {
+  const { noteSeen, SEEN_REFRESH_MS, PRICE_NETWORKS } = await import('./prices.ts');
+  let puts = 0;
+  const store = new Map<string, string>();
+  const kv = {
+    get: async (key: string) => store.get(key) ?? null,
+    put: async (key: string, value: string) => {
+      puts += 1;
+      store.set(key, value);
+    },
+  };
+  const token = { currency: 'MAG', issuer: PRICE_ISSUER_B };
+  const t0 = 1_800_000_000_000;
+  await noteSeen(kv, [token], PRICE_NETWORKS.xrpl, t0);
+  await noteSeen(kv, [token], PRICE_NETWORKS.xrpl, t0 + 60_000);
+  assert.equal(puts, 1);
+  await noteSeen(kv, [token], PRICE_NETWORKS.xrpl, t0 + SEEN_REFRESH_MS + 1000);
+  assert.equal(puts, 2);
+});
+
+test('prices route stops live pricing at the budget cap but still serves the snapshot', async () => {
+  resetRateLimit();
+  resetBudgetForTests();
+  const day = `prices:${new Date().toISOString().slice(0, 10)}`;
+  const rows = new Map([[day, 20_000]]);
+  let upstream = 0;
+  const runtime = {
+    fetch: async () => {
+      upstream += 1;
+      return new Response(JSON.stringify({ result: { status: 'success', offers: [] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
+  };
+  const env = { DB: fakeDb(rows) as unknown as Env['DB'] } as Env;
+  const res = await handleRequest(
+    new Request(`https://opencharts-proxy.workers.dev/dex/xrpl/prices?t=MAG:${PRICE_ISSUER_B}`, { headers: { Origin: PAGES } }),
+    runtime,
+    env,
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { prices: Record<string, number | null>; skipped: string[] };
+  assert.equal(upstream, 0);
+  assert.deepEqual(body.skipped, [`MAG:${PRICE_ISSUER_B}`]);
+  assert.deepEqual(body.prices, {});
+  resetBudgetForTests();
+});
+
+test('Xahau prices: direct book against XAH, bridge through EVR, no AMM calls, own KV keys', async () => {
+  resetRateLimit();
+  const EVR_ISSUER = 'rEvernodee8dJLaFsujS6q1EiXvZYmHXr8';
+  const OTHER = 'rXmagwMmnFtVet3uL26Q2iwk287SRvVMJ';
+  const methods: string[] = [];
+  const kv = new MemoryKV();
+  const env = { ACCOUNTS: kv as unknown as KVNamespace } as Env;
+  const runtime = {
+    fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { method: string; params: Record<string, unknown>[] };
+      methods.push(payload.method);
+      const p = payload.params[0]!;
+      const getsA = p.taker_gets as { currency?: string; issuer?: string };
+      const paysA = p.taker_pays as { currency?: string; issuer?: string };
+      const ok = (result: Record<string, unknown>) =>
+        new Response(JSON.stringify({ result: { status: 'success', ...result } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      // EVR against XAH: ask 6 XAH per EVR (book where the taker pays XAH and gets EVR)
+      if (getsA.currency === 'EVR' && paysA.currency === 'XAH') {
+        return ok({ offers: [{ TakerGets: { currency: 'EVR', issuer: EVR_ISSUER, value: '10' }, TakerPays: '60000000' }] });
+      }
+      // OTHER against EVR: ask 0.5 EVR per OTHER
+      if (getsA.currency === 'OTH' && paysA.currency === 'EVR') {
+        return ok({ offers: [{ TakerGets: { currency: 'OTH', issuer: OTHER, value: '10' }, TakerPays: { currency: 'EVR', issuer: EVR_ISSUER, value: '5' } }] });
+      }
+      return ok({ offers: [] });
+    },
+  };
+  const url = `https://opencharts-proxy.workers.dev/dex/xahau/prices?t=EVR:${EVR_ISSUER},OTH:${OTHER}`;
+  const res = await handleRequest(new Request(url, { headers: { Origin: PAGES } }), runtime, env);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { prices: Record<string, number | null>; skipped: string[] };
+  assert.equal(body.prices[`EVR:${EVR_ISSUER}`], 6);
+  assert.equal(body.prices[`OTH:${OTHER}`], 3); // 0.5 EVR x 6 XAH
+  assert.deepEqual(body.skipped, []);
+  assert.equal(methods.includes('amm_info'), false);
+
+  const { runScheduled } = await import('./index.ts');
+  const ran = await runScheduled(env, runtime);
+  assert.equal(ran.priced, 2);
+  assert.ok(await kv.get('prices:xahau:snapshot'));
+  assert.equal(await kv.get('prices:xrpl:snapshot'), null);
+
+  const native = await handleRequest(new Request(`https://opencharts-proxy.workers.dev/dex/xahau/prices?t=XAH:${EVR_ISSUER}`, { headers: { Origin: PAGES } }), runtime, env);
+  assert.equal(native.status, 400);
 });

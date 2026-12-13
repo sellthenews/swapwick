@@ -20,6 +20,10 @@ migrations_dir = "migrations"
 binding = "ACCOUNTS"
 id = "$OPENCHARTS_KV_ID"
 
+# Workers Paid: refresh recently used XRPL token prices into KV every minute.
+[triggers]
+crons = ["* * * * *"]
+
 [vars]
 # ALLOW_PREVIEW_ORIGINS = "1"   # dev Worker only; production must leave this unset
 # PAGES_ORIGIN = "https://sellthenews.github.io/opencharts"  # only when routing swapwick.com/* through this Worker

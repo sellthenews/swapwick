@@ -19,7 +19,7 @@ Client cookies and headers are never forwarded. Production CORS allows
 var `ALLOW_PREVIEW_ORIGINS` is `1` (a dev Worker, never production). The
 workers.dev host lists `Authorization` so a tab-scoped session fallback can
 call it until `swapwick.com/api` is routed. Responses from `swapwick.com`
-itself do not. Each client IP is limited to 60 requests per minute inside one
+itself do not. Each client IP is limited to 240 requests per minute inside one
 Worker isolate. Every API response also sends `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a CSP of
 `default-src 'none'; frame-ancestors 'none'`.
@@ -53,7 +53,7 @@ A 404 from an older Worker is turned into a clear “proxy not updated yet” st
   Ledger RPC reads: `server_info`/`ledger` 10, `amm_info`/`book_offers`/`account_info` 15,
   `account_tx` 60, requests pinned to a past ledger 3600. Errors are never cached.
 - Browsers only reuse live data for 30 s (DEX) so polling stays fresh.
-- Cache hits are not counted toward the 60 requests/min/IP limit.
+- Cache hits are not counted toward the 240 requests/min/IP limit.
 - Responses carry `X-Swapwick-Cache: HIT|MISS` and `X-Swapwick-Upstream: coingecko|geckoterminal`.
 - Data from CoinGecko must be credited: the site footer links to coingecko.com.
 
@@ -111,3 +111,27 @@ use the proxy when a direct official request fails.
 ## No accounts
 
 The Worker has no sign-in, sessions or drawing sync. D1 (`DB`) stores the API credit budget and feedback; KV (`ACCOUNTS`, name kept from earlier versions) stores the visit counter and feedback rate limits. The old `users` table from migration `0001_users.sql` is unused and can be dropped by the operator.
+
+## Token prices (`/dex/xrpl/prices`, `/dex/xahau/prices`)
+
+`GET /dex/xrpl/prices?t=CUR:rIssuer,CUR:rIssuer` (and the same for `/dex/xahau/prices`; up to 100 tokens; `CUR` is the 3-character or
+40-hex code exactly as on the ledger) returns `{ updatedAt, prices, skipped, source }`. Prices are in the native asset (XRP or XAH) per token:
+
+1. order book mid against the native asset,
+2. on XRPL only, the AMM spot price (Xahau has no AMM),
+3. a route through a bridge token when there is no direct market: RLUSD on XRPL, EVR on Xahau (token/bridge x bridge/native).
+
+`null` means no direct or bridged market; the browser may still try pathfinding for it. Tokens in `skipped` were not looked at (budget or node
+trouble), so the client prices them itself.
+
+- `source: "snapshot"`: answered from the KV snapshot written by the cron (no upstream calls).
+- `source: "live"` or `"mixed"`: some or all tokens were priced on the spot (shared Cache API for 30 s).
+- Every asked token is remembered in KV (`prices:<net>:seen`, 7 days, written at most every 6 h per token).
+- A cron (`[triggers]` in `wrangler.toml`, every minute) prices up to 90 remembered tokens per network and stores `prices:<net>:snapshot`.
+  A snapshot older than 3 minutes is ignored.
+
+Needs the Workers Paid plan: one cron run makes several hundred upstream calls, and the Free plan stops at about 50 per invocation.
+
+Cost cap: only the live path (tokens not in the snapshot) is counted, per day (20,000) and per month (400,000), in the same D1 `api_budget` table
+(`prices:` rows). Past the cap the route answers from the snapshot and lists the rest in `skipped`; the browser prices those itself.
+Requests and KV reads are bounded by the Cloudflare rate limit rule and a billing alert, not by this counter.
