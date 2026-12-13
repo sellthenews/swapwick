@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { accountFromXamanOtt, signOutcomeFromPayloadEvent, xamanTypeRejected } from '../src/dex/xaman.ts';
+import { accountFromXamanOtt, signOutcomeFromPayloadEvent, signOutcomeFromRecord, xamanTypeRejected } from '../src/dex/xaman.ts';
 import { detectXapp, xappTheme } from '../src/dex/xapp.ts';
 import { langFromLocale } from '../src/i18n.ts';
 
@@ -70,4 +70,17 @@ test('a signed payload stays open until the websocket reports the engine result'
     signOutcomeFromPayloadEvent({ signed: true }, { response: { txid: 'abc', dispatched_result: 'tecKILLED' } }),
     { signed: true, txid: 'abc', engineResult: 'tecKILLED' },
   );
+});
+
+test('a lost websocket answer is read from the stored payload, and an unclear record claims nothing', () => {
+  assert.deepEqual(
+    signOutcomeFromRecord({ meta: { signed: true, resolved: true }, response: { txid: 'AB12', dispatched_result: 'tesSUCCESS' } }),
+    { signed: true, txid: 'AB12', engineResult: 'tesSUCCESS' },
+  );
+  assert.deepEqual(signOutcomeFromRecord({ meta: { signed: true }, response: { txid: 'AB12' } }), { signed: true, txid: 'AB12', engineResult: undefined });
+  assert.deepEqual(signOutcomeFromRecord({ meta: { signed: false, cancelled: true, resolved: true } }), { signed: false, reason: 'rejected' });
+  assert.deepEqual(signOutcomeFromRecord({ meta: { expired: true } }), { signed: false, reason: 'timeout' });
+  assert.equal(signOutcomeFromRecord({ meta: { signed: true } }), undefined);
+  assert.equal(signOutcomeFromRecord({ meta: {} }), undefined);
+  assert.equal(signOutcomeFromRecord(null), undefined);
 });
