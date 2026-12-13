@@ -190,7 +190,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   let accountErr = '';
   let flags: IssuerFlags[] = [];
   let side: 'buy' | 'sell' = 'buy';
-  let orderType: 'limit' | 'market' = 'limit';
+  let orderType: 'limit' | 'market' = 'market';
   let swapOrder: SwapOrderType = 'market';
   let preview: { tx: TxJson; summary: string[]; warn: string[]; orderType: SwapOrderType | 'amm' | 'other'; trust: Asset | null; watch: Asset[]; signLine: string } | null = null;
   let reviewSeq = 0;
@@ -814,7 +814,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return `<form class="trade-form" data-dex-form="trade" novalidate>
       ${gate.html}
       <div class="trade-side"><button type="button" data-side="buy" class="${side === 'buy' ? 'is-on' : ''}">${escapeHtml(t('dex.buy'))} ${escapeHtml(code(base))}</button><button type="button" data-side="sell" class="${side === 'sell' ? 'is-on' : ''}">${escapeHtml(t('dex.sell'))} ${escapeHtml(code(base))}</button></div>
-      <div class="trade-mode"><button type="button" data-otype="limit" class="${orderType === 'limit' ? 'is-on' : ''}">${escapeHtml(t('dex.limit'))}</button><button type="button" data-otype="market" class="${orderType === 'market' ? 'is-on' : ''}">${escapeHtml(t('dex.market'))}</button></div>
+      <div class="trade-mode"><button type="button" data-otype="market" class="${orderType === 'market' ? 'is-on' : ''}">${escapeHtml(t('dex.market'))}</button><button type="button" data-otype="limit" class="${orderType === 'limit' ? 'is-on' : ''}">${escapeHtml(t('dex.limit'))}</button></div>
       <div class="pay-stack">
         ${amountCard(t('dex.youPay'), 'pay', payAsset, balanceOf(payAsset))}
         <button type="button" class="flip-btn" data-flip aria-label="${escapeHtml(t('dex.flip'))}">⇅</button>
