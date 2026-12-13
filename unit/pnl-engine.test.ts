@@ -898,3 +898,11 @@ test('a wide book is marked at the AMM price, a tight one at the mid, and the bi
   close(markFromTouch({ bid: 0.0352, ask: 0.0363 }, 0.05) ?? 0, (0.0352 + 0.0363) / 2);
   close(markFromTouch({ bid: 2.27, ask: 32.13 }, 100) ?? 0, 32.13);
 });
+
+test('isWideBook flags a thin book and not a tight one', async () => {
+  const { isWideBook } = await import('../src/sources/book-mark.ts');
+  assert.equal(isWideBook({ bid: 2.27, ask: 32.13 }), true);
+  assert.equal(isWideBook({ bid: 0.0352, ask: 0.0363 }), false);
+  assert.equal(isWideBook({ bid: 1, ask: null }), false);
+  assert.equal(isWideBook({ bid: null, ask: null }), false);
+});

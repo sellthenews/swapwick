@@ -13,6 +13,7 @@ import {
 import {
   aggregateTrades,
   bookQualityToPrice,
+  currencyCode,
   currencySpec,
   fetchValidatedLedger,
   ledgerRpc,
@@ -26,6 +27,7 @@ function geckoApi() {
   return import('./geckoterminal');
 }
 import { changePct } from './http';
+import { isWideBook, markFromTouch } from './book-mark';
 import { pinNativeFirst } from '../dex/native-first';
 import { intervalSeconds, sourceIntervalFor } from './intervals';
 import type { Candle, CandleQuery, DataSource, IntervalId, PairDef, PairId, Ticker } from './types';
@@ -176,26 +178,46 @@ async function fetchBookMid(network: DexNetwork, pair: DexPairRef, ledgerIndex: 
   const base = currencySpec(pair.base, pair.baseIssuer, network.native);
   const quote = currencySpec(pair.quote, pair.quoteIssuer, network.native);
   const [askRes, bidRes] = await Promise.all([
-    ledgerRpc<{ offers?: { TakerGets?: LedgerAmount; TakerPays?: LedgerAmount }[] }>(network, 'book_offers', {
+    ledgerRpc<{ offers?: { TakerGets?: LedgerAmount; TakerPays?: LedgerAmount; taker_gets_funded?: LedgerAmount; taker_pays_funded?: LedgerAmount }[] }>(network, 'book_offers', {
       taker_gets: base,
       taker_pays: quote,
-      limit: 5,
+      limit: 20,
       ledger_index: ledgerIndex,
     }, { attempts }),
-    ledgerRpc<{ offers?: { TakerGets?: LedgerAmount; TakerPays?: LedgerAmount }[] }>(network, 'book_offers', {
+    ledgerRpc<{ offers?: { TakerGets?: LedgerAmount; TakerPays?: LedgerAmount; taker_gets_funded?: LedgerAmount; taker_pays_funded?: LedgerAmount }[] }>(network, 'book_offers', {
       taker_gets: quote,
       taker_pays: base,
-      limit: 5,
+      limit: 20,
       ledger_index: ledgerIndex,
     }, { attempts }),
   ]);
   const asks = (askRes.offers ?? [])
-    .map((o) => bookQualityToPrice(o, pair.base, pair.quote, network.native))
+    .map((o) => bookQualityToPrice({ TakerGets: o.taker_gets_funded ?? o.TakerGets, TakerPays: o.taker_pays_funded ?? o.TakerPays }, pair.base, pair.quote, network.native))
     .filter((n): n is number => n != null && n > 0);
   const bids = (bidRes.offers ?? [])
-    .map((o) => bookQualityToPrice(o, pair.base, pair.quote, network.native))
+    .map((o) => bookQualityToPrice({ TakerGets: o.taker_gets_funded ?? o.TakerGets, TakerPays: o.taker_pays_funded ?? o.TakerPays }, pair.base, pair.quote, network.native))
     .filter((n): n is number => n != null && n > 0);
   return midFromBooks(bids, asks);
+}
+
+/** Quote per base from the pair's AMM, oriented by currency; null when there is no pool. */
+async function ammPriceFor(network: DexNetwork, pair: DexPairRef): Promise<number | null> {
+  try {
+    const info = await ledgerRpc<Record<string, unknown>>(network, 'amm_info', {
+      asset: currencySpec(pair.base, pair.baseIssuer, network.native),
+      asset2: currencySpec(pair.quote, pair.quoteIssuer, network.native),
+      ledger_index: 'validated',
+    }, { attempts: 1 });
+    const snap = parseAmmInfo(info, network.native);
+    if (!snap) return null;
+    const baseCode = currencyCode(pair.base);
+    let px: number | null = null;
+    if (currencyCode(snap.amount.currency) === baseCode && snap.amount.value > 0) px = snap.amount2.value / snap.amount.value;
+    else if (currencyCode(snap.amount2.currency) === baseCode && snap.amount2.value > 0) px = snap.amount.value / snap.amount2.value;
+    return px != null && Number.isFinite(px) && px > 0 ? px : null;
+  } catch {
+    return null;
+  }
 }
 
 function quoteIsNative(pair: DexPairRef, native: string): boolean {
@@ -384,20 +406,28 @@ export const dex: DataSource = {
         );
         if (snap && Number.isFinite(snap.price)) last = snap.price;
       }
+      let touch: { bid: number | null; ask: number | null } = { bid: null, ask: null };
       try {
         const quote = await fetchBookMid(network, { ...bookPair, kind: 'book' }, 'validated', 1);
-        if (quote.mid != null && quote.mid > 0) last = quote.mid;
+        touch = { bid: quote.bid, ask: quote.ask };
       } catch {
-        /* AMM spot remains when the book is empty */
+        /* the AMM spot remains when the book cannot be read */
       }
+      const wide = isWideBook(touch);
+      if (wide && last == null && network.id === 'xrpl') last = await ammPriceFor(network, bookPair);
+      const marked = markFromTouch(touch, wide ? last : null);
+      if (marked != null) last = marked;
       if (last == null) throw new Error('No live XRPL price');
+      // The 24 h change compares two book mids. With a wide book the mark is not a mid, so no change is shown.
       let change24hPct: number | null = null;
-      try {
-        const led = await fetchValidatedLedger(network);
-        const old = await fetchBookMid(network, { ...bookPair, kind: 'book' }, Math.max(1, led.index - 21_600), 1);
-        if (old.mid != null && old.mid > 0) change24hPct = ((last - old.mid) / old.mid) * 100;
-      } catch {
-        change24hPct = null;
+      if (!wide) {
+        try {
+          const led = await fetchValidatedLedger(network);
+          const old = await fetchBookMid(network, { ...bookPair, kind: 'book' }, Math.max(1, led.index - 21_600), 1);
+          if (old.mid != null && old.mid > 0 && !isWideBook({ bid: old.bid, ask: old.ask })) change24hPct = ((last - old.mid) / old.mid) * 100;
+        } catch {
+          change24hPct = null;
+        }
       }
       return { last, change24hPct };
     }
