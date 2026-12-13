@@ -55,6 +55,12 @@ export interface PricedOrder {
   /** Limit notional in XRP. Null when it cannot be priced. */
   totalXrp: number | null;
   marketXrp: number | null;
+  /** The asset the order is really priced in (XRP, RLUSD, another token). */
+  counter: string;
+  /** Limit price in counter units per 1 token. */
+  counterPrice: number;
+  /** Limit notional in counter units, exactly as it sits on the ledger. */
+  counterTotal: number;
   /** (order price − market) / market, in percent. Positive means above the market. */
   distancePct: number | null;
 }
@@ -68,6 +74,8 @@ export interface OrderGroup {
   /** Sum of limit notionals that could be priced in XRP. */
   pricedXrp: number;
   unpriced: number;
+  /** Notionals summed per real counter asset, largest first. */
+  totals: { currency: string; value: number }[];
 }
 
 export interface HoldingQty {
@@ -187,6 +195,9 @@ export function priceOrder(
       priceXrp,
       totalXrp,
       marketXrp,
+      counter: native,
+      counterPrice: priceXrp,
+      counterTotal: totalXrp,
       distancePct: marketXrp == null ? null : distancePct(priceXrp, marketXrp),
     };
   }
@@ -204,6 +215,9 @@ export function priceOrder(
       priceXrp,
       totalXrp,
       marketXrp,
+      counter: native,
+      counterPrice: priceXrp,
+      counterTotal: totalXrp,
       distancePct: marketXrp == null ? null : distancePct(priceXrp, marketXrp),
     };
   }
@@ -222,6 +236,9 @@ export function priceOrder(
       priceXrp,
       totalXrp,
       marketXrp,
+      counter: recvName,
+      counterPrice: offer.receives.value / amount,
+      counterTotal: offer.receives.value,
       distancePct: priceXrp == null || marketXrp == null ? null : distancePct(priceXrp, marketXrp),
     };
   }
@@ -247,8 +264,12 @@ export function groupOrders(
       buyAmount: 0,
       pricedXrp: 0,
       unpriced: 0,
+      totals: [],
     };
     group.orders.push(row);
+    const slot = group.totals.find((item) => item.currency === row.counter);
+    if (slot) slot.value += row.counterTotal;
+    else group.totals.push({ currency: row.counter, value: row.counterTotal });
     if (row.side === 'sell') group.sellAmount += row.amount;
     else group.buyAmount += row.amount;
     if (row.totalXrp == null) group.unpriced += 1;
@@ -256,6 +277,7 @@ export function groupOrders(
     map.set(key, group);
   }
   for (const group of map.values()) {
+    group.totals.sort((a, b) => b.value - a.value);
     group.orders.sort((a, b) => {
       if (a.side !== b.side) return a.side === 'sell' ? -1 : 1;
       return (b.priceXrp ?? -1) - (a.priceXrp ?? -1);

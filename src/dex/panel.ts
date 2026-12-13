@@ -1233,7 +1233,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const bits = [t('acct.orderCount', { n: group.orders.length })];
     if (group.sellAmount > 0) bits.push(`${t('dex.sell')} ${fmt(group.sellAmount)}`);
     if (group.buyAmount > 0) bits.push(`${t('dex.buy')} ${fmt(group.buyAmount)}`);
-    bits.push(`${fmt(group.pricedXrp)} XRP`);
+    for (const item of group.totals) bits.push(`${fmt(item.value)} ${item.currency}`);
     if (group.unpriced > 0) bits.push(t('acct.unpricedCount', { n: group.unpriced }));
     return bits.join(' · ');
   }
@@ -1242,12 +1242,12 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const dist = order.distancePct == null ? '—' : formatDistancePct(order.distancePct);
     const receive = order.side === 'buy'
       ? `${fmt(order.amount)} ${order.token}`
-      : order.totalXrp == null ? '—' : `${fmt(order.totalXrp)} XRP`;
+      : `${fmt(order.counterTotal)} ${order.counter}`;
     return {
       side: t(order.side === 'buy' ? 'dex.buy' : 'dex.sell'),
       amount: `${fmt(order.amount)} ${order.token}`,
-      price: order.priceXrp == null ? '—' : `${fmt(order.priceXrp, 8)} XRP`,
-      total: order.totalXrp == null ? '—' : `${fmt(order.totalXrp)} XRP`,
+      price: `${fmt(order.counterPrice, 8)} ${order.counter}`,
+      total: `${fmt(order.counterTotal)} ${order.counter}`,
       receive,
       dist,
       distCls: order.distancePct == null ? '' : order.distancePct >= 0 ? 'is-up' : 'is-down',
