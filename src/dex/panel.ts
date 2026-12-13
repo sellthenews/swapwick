@@ -2932,7 +2932,17 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const cancel = el.closest<HTMLElement>('[data-cancel]');
     if (cancel) {
       const addr = requireAccount();
-      if (addr) setPreview(buildCancel(ledger, addr, Number(cancel.dataset.cancel)), [t('dex.signCancel', { n: cancel.dataset.cancel ?? '', fee: networkFeeShown(), native: NATIVE[ledger] }), t('xapp.oneSign')]);
+      if (addr) {
+        setPreview(buildCancel(ledger, addr, Number(cancel.dataset.cancel)), [t('dex.signCancel', { n: cancel.dataset.cancel ?? '', fee: networkFeeShown(), native: NATIVE[ledger] }), t('xapp.oneSign')]);
+        // The review card sits under the whole order list. Bring it on screen, or the tap looks dead.
+        const pin = signGen;
+        const nudge = (): void => {
+          if (pin === signGen && preview) revealPreview();
+        };
+        requestAnimationFrame(nudge);
+        window.setTimeout(nudge, 80);
+        window.setTimeout(nudge, 320);
+      }
       return;
     }
     const add = el.closest<HTMLElement>('[data-trust-add]');
