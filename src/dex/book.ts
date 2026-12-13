@@ -49,14 +49,14 @@ export function levelsFromOffers(offers: RawOffer[], base: Asset, quote: Asset, 
   return out;
 }
 
-export async function fetchOrderBook(ledger: LedgerId, base: Asset, quote: Asset, limit = 60, fresh = false): Promise<OrderBook> {
+export async function fetchOrderBook(ledger: LedgerId, base: Asset, quote: Asset, limit = 60, fresh = false, first = false): Promise<OrderBook> {
   const network = getDexNetwork(ledger);
   if (!network) throw new Error('Unknown ledger');
   const b = assetSpec(base, ledger);
   const q = assetSpec(quote, ledger);
   const [askRes, bidRes] = await Promise.all([
-    ledgerRpc<{ offers?: RawOffer[] }>(network, 'book_offers', { taker_gets: b, taker_pays: q, limit, ledger_index: 'validated' }, { fresh }),
-    ledgerRpc<{ offers?: RawOffer[] }>(network, 'book_offers', { taker_gets: q, taker_pays: b, limit, ledger_index: 'validated' }, { fresh }),
+    ledgerRpc<{ offers?: RawOffer[] }>(network, 'book_offers', { taker_gets: b, taker_pays: q, limit, ledger_index: 'validated' }, { fresh, first }),
+    ledgerRpc<{ offers?: RawOffer[] }>(network, 'book_offers', { taker_gets: q, taker_pays: b, limit, ledger_index: 'validated' }, { fresh, first }),
   ]);
   return {
     asks: levelsFromOffers(askRes.offers ?? [], base, quote, network.native, 'ask'),
