@@ -94,7 +94,7 @@ function net(ledger: LedgerId) {
 
 export async function fetchReserves(ledger: LedgerId): Promise<{ base: number; inc: number }> {
   try {
-    const res = await ledgerRpc<{ info?: { validated_ledger?: { reserve_base_xrp?: number; reserve_inc_xrp?: number } } }>(net(ledger), 'server_info', {});
+    const res = await ledgerRpc<{ info?: { validated_ledger?: { reserve_base_xrp?: number; reserve_inc_xrp?: number } } }>(net(ledger), 'server_info', {}, { first: true });
     const v = res.info?.validated_ledger;
     if (v && Number.isFinite(v.reserve_base_xrp) && Number.isFinite(v.reserve_inc_xrp)) return { base: Number(v.reserve_base_xrp), inc: Number(v.reserve_inc_xrp) };
   } catch {
@@ -105,7 +105,7 @@ export async function fetchReserves(ledger: LedgerId): Promise<{ base: number; i
 
 export async function fetchAccount(ledger: LedgerId, account: string): Promise<AccountSnapshot> {
   const n = net(ledger);
-  const infoP = ledgerRpc<{ account_data?: { Balance?: string; OwnerCount?: number } }>(n, 'account_info', { account, ledger_index: 'validated' }).then(
+  const infoP = ledgerRpc<{ account_data?: { Balance?: string; OwnerCount?: number } }>(n, 'account_info', { account, ledger_index: 'validated' }, { first: true }).then(
     (info) => ({ missing: false as const, info }),
     (err: unknown) => {
       if (/actNotFound|Account not found/i.test(String(err instanceof Error ? err.message : err))) return { missing: true as const, info: null };
@@ -116,7 +116,7 @@ export async function fetchAccount(ledger: LedgerId, account: string): Promise<A
     account,
     ledger_index: 'validated',
     limit: 400,
-  }).catch(() => ({ lines: [] as Array<{ currency: string; account: string; balance: string; limit: string; no_ripple?: boolean; freeze?: boolean; freeze_peer?: boolean }> }));
+  }, { first: true }).catch(() => ({ lines: [] as Array<{ currency: string; account: string; balance: string; limit: string; no_ripple?: boolean; freeze?: boolean; freeze_peer?: boolean }> }));
   const [infoRes, linesRes, reserves] = await Promise.all([infoP, linesP, fetchReserves(ledger)]);
   if (infoRes.missing || !infoRes.info) {
     return { exists: false, native: 0, reserve: 0, reserveBase: 0, reserveInc: 0, ownerCount: 0, lines: [] };
@@ -147,7 +147,7 @@ export async function fetchOpenOffers(ledger: LedgerId, account: string): Promis
   for (let page = 0; page < 25; page++) {
     const params: Record<string, unknown> = { account, ledger_index: 'validated', limit: 400 };
     if (marker != null) params.marker = marker;
-    const res = await ledgerRpc<{ offers?: Array<{ seq: number; flags: number; taker_gets: LedgerAmount; taker_pays: LedgerAmount }>; marker?: unknown }>(n, 'account_offers', params);
+    const res = await ledgerRpc<{ offers?: Array<{ seq: number; flags: number; taker_gets: LedgerAmount; taker_pays: LedgerAmount }>; marker?: unknown }>(n, 'account_offers', params, { first: true });
     for (const o of res.offers ?? []) {
       const gets = amountValue(o.taker_gets, n.native);
       const pays = amountValue(o.taker_pays, n.native);
