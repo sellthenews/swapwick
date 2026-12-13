@@ -945,7 +945,7 @@ export class WatchlistPanel {
     const seq = ++this.dirQuoteSeq;
     const src = getSource('dex');
     if (!src || !rows.length) return;
-    void this.paintServerDirectoryPrices(rows, seq);
+    void this.paintServerDirectoryPrices(rows);
     let cursor = 0;
     const worker = async (): Promise<void> => {
       while (cursor < rows.length) {
@@ -975,23 +975,28 @@ export class WatchlistPanel {
    * The Worker prices many tokens in one request. Rows that still show a dash get that price at once;
    * the per-token ticker below follows and adds the 24 h change. Any failure leaves the rows as they were.
    */
-  private async paintServerDirectoryPrices(rows: HTMLElement[], seq: number): Promise<void> {
+  private async paintServerDirectoryPrices(rows: HTMLElement[]): Promise<void> {
     const byId = new Map(this.listPairs().map((pair) => [pair.id, pair]));
     const asked = new Map<PriceLedger, Array<{ pairId: string; token: WireToken }>>();
     for (const row of rows) {
       const pairId = row.dataset.pair;
-      const pair = pairId ? byId.get(pairId) : undefined;
-      if (!pairId || !pair?.baseIssuer || pair.kind === 'gt') continue;
-      if (pair.networkId !== 'xrpl' && pair.networkId !== 'xahau') continue;
-      if (pair.quote !== (pair.networkId === 'xahau' ? 'XAH' : 'XRP') || this.quotes.has(`dex:${pairId}`)) continue;
-      const list = asked.get(pair.networkId) ?? [];
-      list.push({ pairId, token: { currency: encodeXrplCurrency(pair.base), issuer: pair.baseIssuer } });
-      asked.set(pair.networkId, list);
+      if (!pairId || this.quotes.has(`dex:${pairId}`) || pairId.startsWith('amm:')) continue;
+      const pair = byId.get(pairId);
+      // Ledger pairs listed from GeckoTerminal (`gt:`) are priced from the ledger as well, like fetchTicker does.
+      const fromId = /^(?:gt|book):(xrpl|xahau):([^.:]+)\.([^_]+)_(XRP|XAH)$/.exec(pairId);
+      const networkId = pair?.networkId ?? fromId?.[1];
+      const base = pair?.baseIssuer ? pair.base : fromId?.[2];
+      const issuer = pair?.baseIssuer ?? fromId?.[3];
+      const quote = pair?.quote ?? fromId?.[4];
+      if ((networkId !== 'xrpl' && networkId !== 'xahau') || !base || !issuer) continue;
+      if (quote !== (networkId === 'xahau' ? 'XAH' : 'XRP')) continue;
+      const list = asked.get(networkId) ?? [];
+      list.push({ pairId, token: { currency: encodeXrplCurrency(base), issuer } });
+      asked.set(networkId, list);
     }
     const proxy = getStocksProxyUrl();
     for (const [ledger, list] of asked) {
       const prices = await fetchServerPrices(proxy, ledger, list.map((item) => item.token));
-      if (seq !== this.dirQuoteSeq) return;
       for (const item of list) {
         const price = prices.get(serverPriceKey(item.token));
         if (typeof price !== 'number' || !(price > 0) || this.quotes.has(`dex:${item.pairId}`)) continue;
