@@ -946,6 +946,24 @@ test('book mid and AMM spot give XRP per token', async () => {
   assert.equal(spotFromAmm({ amm: { amount: '1', amount2: '2' } }, 'MAG'), null);
 });
 
+test('a wide book is marked at the AMM price between bid and ask, or at the bid; a tight book at the mid', async () => {
+  const { markFromTouch, WIDE_SPREAD } = await import('./prices.ts');
+  assert.equal(WIDE_SPREAD, 1.1);
+  // tight: mid, the AMM is not used
+  assert.equal(markFromTouch({ bid: 0.0352, ask: 0.0363 }, 0.05), (0.0352 + 0.0363) / 2);
+  // wide (RNTB-like): AMM price
+  assert.equal(markFromTouch({ bid: 2.27, ask: 32.13 }, 3.52), 3.52);
+  // wide, AMM outside the touch: kept between bid and ask
+  assert.equal(markFromTouch({ bid: 2.27, ask: 32.13 }, 100), 32.13);
+  assert.equal(markFromTouch({ bid: 2.27, ask: 32.13 }, 0.5), 2.27);
+  // wide, no AMM: the bid, what a sale gets
+  assert.equal(markFromTouch({ bid: 2.27, ask: 32.13 }, null), 2.27);
+  // one side only, as before
+  assert.equal(markFromTouch({ bid: 1.5, ask: null }, 9), 1.5);
+  assert.equal(markFromTouch({ bid: null, ask: 1.6 }, 9), 1.6);
+  assert.equal(markFromTouch({ bid: null, ask: null }, 9), null);
+});
+
 test('prices route: book price, AMM price, and a failing token is skipped not zero', async () => {
   resetRateLimit();
   const calls: string[] = [];

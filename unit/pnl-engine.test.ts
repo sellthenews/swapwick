@@ -18,6 +18,8 @@ import {
   streamPnl,
   subscribe,
   xrpPerTokenFromOffers,
+  markFromTouch,
+  bookTouchFromOffers,
   RLUSD_AMM_ACCOUNT,
   RLUSD_ISSUER,
   type ParsedWalletTx,
@@ -883,4 +885,16 @@ test('cumulative pnl follows realized events and adds unrealized at the end', ()
   const week = slicePnlCurve(points, '7d', 300);
   assert.equal(week[0]?.pnlXrp, 0);
   assert.equal(week[week.length - 1]?.time, 300);
+});
+
+test('a wide book is marked at the AMM price, a tight one at the mid, and the bid is the floor', () => {
+  const ask = [{ TakerGets: { currency: 'RNTB', value: '10' }, TakerPays: '321300000' }];
+  const bid = [{ TakerGets: '22700000', TakerPays: { currency: 'RNTB', value: '10' } }];
+  const touch = bookTouchFromOffers(ask, bid, 'RNTB');
+  close(touch.ask ?? 0, 32.13);
+  close(touch.bid ?? 0, 2.27);
+  close(markFromTouch(touch, 3.52) ?? 0, 3.52);
+  close(markFromTouch(touch, null) ?? 0, 2.27);
+  close(markFromTouch({ bid: 0.0352, ask: 0.0363 }, 0.05) ?? 0, (0.0352 + 0.0363) / 2);
+  close(markFromTouch({ bid: 2.27, ask: 32.13 }, 100) ?? 0, 32.13);
 });
