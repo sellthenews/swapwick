@@ -654,6 +654,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     slot.replaceChildren(button);
   }
 
+  /** Max fills a token balance minus a speck, so rounding can never ask for more than is held. XRP already keeps its reserve. */
+  function leaveDust(asset: Asset, amount: number): number {
+    if (isNative(asset, ledger)) return amount;
+    const dust = Math.max(amount * 1e-6, 1e-8);
+    return amount > dust * 2 ? amount - dust : amount;
+  }
+
   function payIsOver(asset: Asset, amount: number): boolean {
     const max = spendableOf(asset);
     return max != null && amount > max + 1e-9;
@@ -2828,7 +2835,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         const asset = isSwap ? swapSelection(form).from : side === 'buy' ? quote : base;
         const max = spendableOf(asset) ?? balanceOf(asset);
         if (max != null) {
-          input.value = formatAmountInput(max, 8);
+          input.value = formatAmountInput(leaveDust(asset, max), 8);
           if (form.dataset.dexForm === 'trade') limitEdit = side === 'buy' ? 'total' : 'amount';
           if (isSwap) paintSwapQuote(form);
           else updateEstimate();
@@ -2859,7 +2866,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const bal = (form ? spendableOf(from) : null) ?? balanceOf(from);
       const input = form?.querySelector<HTMLInputElement>('[name="pay"]');
       if (input && bal != null) {
-        input.value = formatAmountInput((bal * Number(chip.dataset.chip)) / 100, 8);
+        const pct = Number(chip.dataset.chip);
+        input.value = formatAmountInput(pct >= 100 ? leaveDust(from, bal) : (bal * pct) / 100, 8);
         if (form) paintSwapQuote(form);
       }
       return;
