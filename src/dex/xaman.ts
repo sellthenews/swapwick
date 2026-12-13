@@ -63,6 +63,27 @@ export function signOutcomeFromPayloadEvent(
   return undefined;
 }
 
+/** What Xaman returns when the app asks for a payload by id. */
+export interface PayloadRecord {
+  meta?: { signed?: boolean; cancelled?: boolean; expired?: boolean; resolved?: boolean };
+  response?: { txid?: string | null; dispatched_result?: string | null };
+}
+
+/**
+ * Decide a sign request from the stored payload, for when the websocket message was lost.
+ * Undefined means the record does not say yet, so nothing is claimed either way.
+ */
+export function signOutcomeFromRecord(record: PayloadRecord | null | undefined): SignResult | undefined {
+  const meta = record?.meta;
+  if (!meta) return undefined;
+  const txid = textField(record?.response?.txid) || undefined;
+  const engine = textField(record?.response?.dispatched_result) || undefined;
+  if (meta.signed === true && txid) return { signed: true, txid, engineResult: engine };
+  if (meta.expired === true) return { signed: false, reason: 'timeout' };
+  if (meta.signed === false && (meta.cancelled === true || meta.resolved === true)) return { signed: false, reason: 'rejected' };
+  return undefined;
+}
+
 interface XummLike {
   on(event: string, fn: (...args: unknown[]) => void): void;
   off?(event: string, fn: (...args: unknown[]) => void): void;
@@ -78,7 +99,7 @@ interface XummLike {
   };
   payload?: {
     create(body: unknown, returnErrors?: boolean): Promise<{ uuid?: string } | null>;
-    get(uuid: string): Promise<{ response?: { txid?: string | null } } | null>;
+    get(uuid: string): Promise<PayloadRecord | null>;
     cancel?(uuid: string): Promise<unknown>;
     createAndSubscribe(
       body: unknown,
@@ -749,7 +770,14 @@ async function openXappSign(s: XummLike, ledger: LedgerId, tx: TxJson, token: st
   if (grace) return grace;
   // The sheet closed and no answer came over the websocket. That is not a decline: a signed
   // payload whose message was lost looks the same. Say so, and let the caller check the ledger.
-  if (!sawSigned) return { signed: false, reason: 'unconfirmed' };
+  if (!sawSigned) {
+    // Ask Xaman what became of this payload. If that fails too, we do not know, and say so.
+    const record = await Promise.race([
+      payload.get(uuid).catch(() => null),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6_000)),
+    ]);
+    return signOutcomeFromRecord(record) ?? { signed: false, reason: 'unconfirmed' };
+  }
   const rest = await Promise.race([
     outcome,
     new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 18_000)),
