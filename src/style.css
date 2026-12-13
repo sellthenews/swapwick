@@ -4835,6 +4835,8 @@ html:not(.xapp) .dex-tabs button[data-dex-tab="amm"] { order: 5; }
 .pay-stack { position: relative; display: flex; flex-direction: column; gap: 24px; }
 .pay-card { background: #121826; border: 1px solid #1f2937; border-radius: 16px; padding: 12px; }
 .pay-label, .pay-bal { color: #94a3b8; font-size: 12px; }
+.pay-bal-btn { display: block; margin: 0; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.pay-bal-btn:hover, .pay-bal-btn:focus-visible { color: #2dd4bf; }
 [data-spend-note]:empty { display: none; }
 .spend-max { display: block; margin: 4px 0 0; padding: 0; border: 0; background: none; color: #2dd4bf; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
 .pay-row { display: flex; align-items: center; gap: 8px; }
