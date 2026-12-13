@@ -2594,11 +2594,18 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         signing = false;
         render();
       }
-      if (attempted) {
-        void refreshAccount();
-        void loadBook();
-      }
+      if (attempted) refreshAfterTx();
     }
+  }
+
+  /** A ledger closes every 3-5 s. One read right after the signature can still see the old balance, so read again twice. */
+  function refreshAfterTx(): void {
+    const run = (): void => {
+      void refreshAccount();
+      void loadBook();
+    };
+    run();
+    for (const ms of [4_000, 10_000]) window.setTimeout(() => { if (visible) run(); }, ms);
   }
 
   let holdingsFlight: Promise<void> | null = null;
