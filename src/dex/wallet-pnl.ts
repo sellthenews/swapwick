@@ -8,10 +8,10 @@
  */
 
 import { ledgerRpc } from '../sources/ledger-rpc';
+import { isWideBook, markFromTouch } from '../sources/book-mark';
 import { amountValue, getDexNetwork, loadDexNetworkId, rippleToUnix, type LedgerAmount } from '../sources/dex-networks';
 import { CLASSIC_ADDRESS_RE, decodeXrplCurrency, encodeXrplCurrency } from '../sources/ledger-tokens';
 import { createXrplRpc, iterateAccountTx, type XrplRpc } from './xrpl-nodes';
-import { mergeHoldings } from './order-groups';
 import { defaultTxCache, mergeHistory, planHistoryFetch, PNL_CACHE_VERSION, type HistoryCache, type TxCacheStore } from './tx-cache';
 
 /** Public maker resting on the XRP/RLUSD book. Confirmed on the XRPScan API (active AccountRoot, OfferCreate history). Not a personal wallet. */
@@ -1836,6 +1836,23 @@ async function rpcQuiet<T>(rpc: XrplRpc, command: string, params: Record<string,
   }
 }
 
+/** XRP per token from an `amm_info` result for the pair (token, XRP). */
+export function ammSpotXrp(info: { amm?: { amount?: unknown; amount2?: unknown } } | null, currency: string): number | null {
+  const side = (a: unknown): { currency: string; value: number } | null => {
+    if (typeof a === 'string') return Number.isFinite(Number(a)) ? { currency: 'XRP', value: Number(a) / 1e6 } : null;
+    const o = a as { currency?: string; value?: string } | null;
+    return o && typeof o.currency === 'string' ? { currency: decodeXrplCurrency(o.currency), value: Number(o.value) } : null;
+  };
+  const a = side(info?.amm?.amount);
+  const b = side(info?.amm?.amount2);
+  if (!a || !b) return null;
+  const xrpSide = a.currency === 'XRP' ? a : b.currency === 'XRP' ? b : null;
+  const tokenSide = a.currency === currency ? a : b.currency === currency ? b : null;
+  if (!xrpSide || !tokenSide || !(xrpSide.value > 0) || !(tokenSide.value > 0)) return null;
+  const px = xrpSide.value / tokenSide.value;
+  return Number.isFinite(px) && px > 0 ? px : null;
+}
+
 async function discoverMarket(
   rpc: XrplRpc,
   address: string,
@@ -1868,25 +1885,7 @@ async function discoverMarket(
       }
       marker = res.marker;
     }
-    if (balances) {
-      const escrow: Holding[] = [];
-      let offerMarker: unknown;
-      for (let page = 0; page < 20; page++) {
-        const params: Record<string, unknown> = { account: address, ledger_index: 'validated', limit: 400 };
-        if (offerMarker) params.marker = offerMarker;
-        const book = await rpcQuiet<{ offers?: Array<{ taker_gets?: LedgerAmount; taker_gets_funded?: LedgerAmount }>; marker?: unknown }>(rpc, 'account_offers', params, signal);
-        if (!book) break;
-        for (const offer of book.offers ?? []) {
-          const gets = amountValue(offer.taker_gets_funded ?? offer.taker_gets, 'XRP');
-          if (!gets || gets.currency === 'XRP' || !(gets.value > 0)) continue;
-          escrow.push({ currency: decodeXrplCurrency(gets.currency), issuer: gets.issuer ?? '', qty: gets.value });
-        }
-        if (!book.marker) break;
-        offerMarker = book.marker;
-      }
-      // Tokens sold in resting offers are escrowed off the trust line. They are still owned.
-      balances = mergeHoldings(balances, escrow);
-    }
+    // account_lines already includes tokens that sit in resting sell offers. An offer locks nothing on XRPL, so offers are not added again.
   }
 
   const ledger = await rpcQuiet<{ ledger_index?: number; ledger?: { ledger_index?: number } }>(rpc, 'ledger', { ledger_index: 'validated', transactions: false }, signal);
@@ -1952,7 +1951,14 @@ async function discoverMarket(
       rpcQuiet<{ offers?: OfferLike[] }>(rpc, 'book_offers', { taker_gets: spec, taker_pays: xrp, limit: 20, ledger_index: 'validated' }, signal),
       rpcQuiet<{ offers?: OfferLike[] }>(rpc, 'book_offers', { taker_gets: xrp, taker_pays: spec, limit: 20, ledger_index: 'validated' }, signal),
     ]);
-    const px = xrpPerTokenFromOffers(asks?.offers ?? [], bids?.offers ?? [], row.currency);
+    const touch = bookTouchFromOffers(asks?.offers ?? [], bids?.offers ?? [], row.currency);
+    // Same rule as the portfolio price: a tight book is marked at the mid; a wide one at the AMM price between bid and ask.
+    let spot: number | null = null;
+    if (isWideBook(touch) || (touch.bid == null && touch.ask == null)) {
+      const info = await rpcQuiet<{ amm?: { amount?: unknown; amount2?: unknown } }>(rpc, 'amm_info', { asset: spec, asset2: xrp, ledger_index: 'validated' }, signal);
+      spot = ammSpotXrp(info, row.currency);
+    }
+    const px = markFromTouch(touch, spot) ?? spot;
     if (px && px > 0) marks[assetKey(row)] = px;
   }
   return { samples, marks, balances, currentRlusdPerXrp, currentLedger };
