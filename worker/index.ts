@@ -26,6 +26,7 @@ import {
   stretchTtl,
 } from './market';
 import { XAHAU_NODES, XRPL_NODES } from '../src/config/ledger-nodes';
+import { BudgetExceeded, PRICE_NETWORKS, SUBREQUEST_BUDGET, noteSeen, parsePriceTokens, priceTokens, readSnapshot, runPriceCron, snapshotFresh, tokenKey, type PriceNetwork, type PriceRpc, type PriceToken } from './prices';
 import { applyApiSecurityHeaders, applyPageSecurityHeaders, isFirstPartyHost, isFirstPartyRequest, originAllowed, unwrapSameOriginApi } from './security';
 
 export interface CorsCtx {
@@ -645,6 +646,119 @@ async function cachedXrplTokens(runtime: WorkerRuntime, env?: Env): Promise<Mark
   return { res: res.clone(), hit: false };
 }
 
+const PRICES_TTL_S = 30;
+const PRICES_PARTIAL_TTL_S = 10;
+/** One cron run may make about 1000 upstream calls; the two networks share them. */
+const CRON_RPC_BUDGET = 450;
+
+/** Ledger reads for pricing: shared cache first, then at most `budget` upstream calls. Errors mean "not looked at". */
+function makeLedgerPriceRpc(net: PriceNetwork, runtime: WorkerRuntime, budget: number): PriceRpc {
+  let spent = 0;
+  return async (method, params) => {
+    const call: RpcCall = { network: net.id, payload: { method, params: [params] } };
+    let source = await cacheMatch(runtime, await rpcCacheKey(call));
+    if (!source) {
+      if (spent >= budget) throw new BudgetExceeded();
+      spent += 1;
+      source = (await cachedLedger(call, runtime, true)).res;
+    }
+    const body = (await source.json()) as { result?: Record<string, unknown> };
+    const result = body.result;
+    if (!result) throw new Error('No result');
+    if (result.status === 'success') return result;
+    if (result.error === 'actNotFound') return {};
+    throw new Error(String(result.error ?? 'Ledger error'));
+  };
+}
+
+interface PriceBody {
+  updatedAt: string;
+  prices: Record<string, number | null>;
+  skipped: string[];
+  source: 'snapshot' | 'live' | 'mixed';
+}
+
+/** Price tokens live, shared between users for a short time. */
+async function liveLedgerPrices(net: PriceNetwork, tokens: PriceToken[], runtime: WorkerRuntime): Promise<{ prices: Record<string, number | null>; skipped: string[]; hit: boolean }> {
+  const keys = tokens.map(tokenKey).sort();
+  const keyUrl = `https://opencharts-proxy.cache/dex/${net.id}/prices/${await sha256Hex(keys.join(','))}`;
+  const hit = await cacheMatch(runtime, keyUrl);
+  if (hit) return { ...((await hit.json()) as { prices: Record<string, number | null>; skipped: string[] }), hit: true };
+  const res = await dedupe(keyUrl, async () => {
+    const answer = await priceTokens(tokens, makeLedgerPriceRpc(net, runtime, SUBREQUEST_BUDGET), net);
+    const ttl = answer.skipped.length ? PRICES_PARTIAL_TTL_S : PRICES_TTL_S;
+    const out = new Response(JSON.stringify(answer), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` },
+    });
+    await cachePut(runtime, keyUrl, out.clone());
+    return out;
+  });
+  return { ...((await res.clone().json()) as { prices: Record<string, number | null>; skipped: string[] }), hit: false };
+}
+
+/** Native-asset prices for the asked tokens: the cron's KV snapshot where it has them, live pricing for the rest. */
+async function ledgerPrices(net: PriceNetwork, tokens: PriceToken[], runtime: WorkerRuntime, env?: Env): Promise<MarketResult> {
+  const kv = env?.ACCOUNTS;
+  const snapshot = kv ? await readSnapshot(kv, net) : null;
+  const fresh = snapshotFresh(snapshot) ? snapshot : null;
+  const prices: Record<string, number | null> = {};
+  const missing: PriceToken[] = [];
+  for (const token of tokens) {
+    const key = tokenKey(token);
+    if (fresh && key in fresh.prices) prices[key] = fresh.prices[key] ?? null;
+    else missing.push(token);
+  }
+  let skipped: string[] = [];
+  let hit = true;
+  if (missing.length) {
+    // Live pricing is the costly path. Past the daily or monthly cap, answer from the snapshot only
+    // and let the browser price the rest itself, so the bill cannot grow without bound.
+    const reservation = await reserveCredit(env?.DB, 'high', new Date(), runtime.waitUntil, 'prices');
+    if (reservation.ok) {
+      const live = await liveLedgerPrices(net, missing, runtime);
+      Object.assign(prices, live.prices);
+      skipped = live.skipped;
+      hit = live.hit;
+    } else {
+      skipped = missing.map(tokenKey);
+    }
+  }
+  if (kv) {
+    const note = noteSeen(kv, tokens, net).catch(() => undefined);
+    if (runtime.waitUntil) runtime.waitUntil(note);
+    else await note;
+  }
+  const body: PriceBody = {
+    updatedAt: fresh && !missing.length ? fresh.updatedAt : new Date().toISOString(),
+    prices,
+    skipped,
+    source: !missing.length ? 'snapshot' : missing.length === tokens.length ? 'live' : 'mixed',
+  };
+  const ttl = skipped.length ? PRICES_PARTIAL_TTL_S : PRICES_TTL_S;
+  const res = new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` },
+  });
+  return { res, hit };
+}
+
+/** Cron entry: refresh the KV snapshot for every recently used token. */
+export async function runScheduled(env: Env, runtime: WorkerRuntime): Promise<{ priced: number; skipped: number }> {
+  const total = { priced: 0, skipped: 0 };
+  if (!env.ACCOUNTS) return total;
+  for (const net of Object.values(PRICE_NETWORKS)) {
+    try {
+      const ran = await runPriceCron(env.ACCOUNTS, makeLedgerPriceRpc(net, runtime, CRON_RPC_BUDGET), net);
+      total.priced += ran.priced;
+      total.skipped += ran.skipped;
+    } catch {
+      /* one network failing must not stop the other */
+    }
+  }
+  return total;
+}
+
 async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env): Promise<Response> {
   const origin = request.headers.get('Origin');
   const ctx: CorsCtx = { env, allowAuthorization: !isFirstPartyRequest(request) };
@@ -734,6 +848,18 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
   if (url.pathname === '/dex/xrpl/tokens') {
     try {
       return marketResponse(await cachedXrplTokens(runtime, env), origin, 600, ctx);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return jsonError(502, `Proxy error: ${message}`, origin, ctx);
+    }
+  }
+
+  const pricesNet = url.pathname === '/dex/xrpl/prices' ? PRICE_NETWORKS.xrpl : url.pathname === '/dex/xahau/prices' ? PRICE_NETWORKS.xahau : null;
+  if (pricesNet) {
+    const tokens = parsePriceTokens(url.searchParams.get('t'), pricesNet.native);
+    if (!tokens) return jsonError(400, 'Invalid token list', origin, ctx);
+    try {
+      return marketResponse(await ledgerPrices(pricesNet, tokens, runtime, env), origin, PRICES_TTL_S, ctx);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return jsonError(502, `Proxy error: ${message}`, origin, ctx);
@@ -856,5 +982,9 @@ export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<Response> {
     const cache = typeof caches !== 'undefined' ? caches.default : undefined;
     return handleRequest(request, { cache, waitUntil: ctx.waitUntil.bind(ctx) }, env);
+  },
+  async scheduled(_event: unknown, env: Env, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<void> {
+    const cache = typeof caches !== 'undefined' ? caches.default : undefined;
+    ctx.waitUntil(runScheduled(env, { cache, waitUntil: ctx.waitUntil.bind(ctx) }).then(() => undefined));
   },
 };

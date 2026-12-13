@@ -64,8 +64,8 @@ test('a signed payload stays open until the websocket reports the engine result'
     txid: 'abc',
     engineResult: 'tesSUCCESS',
   });
-  assert.deepEqual(signOutcomeFromPayloadEvent({ signed: false }), { signed: false, txid: undefined, engineResult: undefined });
-  assert.deepEqual(signOutcomeFromPayloadEvent({ reason: 'DECLINED' }), { signed: false, txid: undefined, engineResult: undefined });
+  assert.deepEqual(signOutcomeFromPayloadEvent({ signed: false }), { signed: false, txid: undefined, engineResult: undefined, reason: 'rejected' });
+  assert.deepEqual(signOutcomeFromPayloadEvent({ reason: 'DECLINED' }), { signed: false, txid: undefined, engineResult: undefined, reason: 'rejected' });
   assert.deepEqual(
     signOutcomeFromPayloadEvent({ signed: true }, { response: { txid: 'abc', dispatched_result: 'tecKILLED' } }),
     { signed: true, txid: 'abc', engineResult: 'tecKILLED' },

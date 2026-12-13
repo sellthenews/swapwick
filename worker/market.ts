@@ -12,6 +12,9 @@ export const CG_ONCHAIN_BASE = 'https://api.coingecko.com/api/v3/onchain';
 /** Demo plan is 10,000 calls/month. Stay well below it. */
 export const DAILY_CREDITS = 300;
 export const MONTHLY_CREDITS = 9000;
+/** Live price computations per day and month; past this the route serves the KV snapshot only. */
+export const PRICE_LIVE_DAILY = 20_000;
+export const PRICE_LIVE_MONTHLY = 400_000;
 /** Lists and search use CoinGecko only while the day is under this share, so charts keep priority. */
 export const LOW_PRIORITY_SHARE = 0.5;
 
@@ -129,10 +132,12 @@ let tableReady: Promise<void> | null = null;
 const memory = new Map<string, number>();
 
 /** Separate counters share one D1 table. CoinGecko keeps the legacy YYYY-MM-DD key. */
-export type BudgetName = 'cg';
+export type BudgetName = 'cg' | 'prices';
 
 const BUDGETS: Record<BudgetName, { daily: number; monthly: number; memory: number }> = {
   cg: { daily: DAILY_CREDITS, monthly: MONTHLY_CREDITS, memory: 100 },
+  /** Live XRPL price computations (the costly path of /dex/xrpl/prices). Snapshot answers are not counted. */
+  prices: { daily: PRICE_LIVE_DAILY, monthly: PRICE_LIVE_MONTHLY, memory: 3000 },
 };
 
 function budgetDay(name: BudgetName, now: Date): string {
