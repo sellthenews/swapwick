@@ -113,3 +113,22 @@ test('escrowed offer balances are added to trust lines for the PnL mark', () => 
   assert.equal(rows[0]?.currency, 'ARMY');
   assert.equal(rows[0]?.qty, 150);
 });
+
+test('an order keeps its real counter currency, and a group sums each currency apart', () => {
+  const offers = [
+    offer(1, { currency: 'PHNIX', issuer: 'rPHNIX', value: 5_000_000 }, { currency: 'RLUSD', issuer: RLUSD, value: 460 }),
+    offer(2, { currency: 'PHNIX', issuer: 'rPHNIX', value: 1_000_000 }, { currency: 'RLUSD', issuer: RLUSD, value: 140 }),
+    offer(3, { currency: 'PHNIX', issuer: 'rPHNIX', value: 100 }, { currency: 'XRP', value: 5 }),
+  ];
+  const prices: Record<string, number> = { PHNIX: 0.000006, RLUSD: 1.25 };
+  const group = groupOrders(offers, (currency) => prices[currency] ?? null)[0]!;
+  const usd = group.orders.find((order) => order.seq === 1)!;
+  assert.equal(usd.counter, 'RLUSD');
+  assert.equal(usd.counterTotal, 460);
+  assert.equal(usd.counterPrice, 460 / 5_000_000);
+  assert.equal(usd.totalXrp, 460 * 1.25);
+  const xrp = group.orders.find((order) => order.seq === 3)!;
+  assert.equal(xrp.counter, 'XRP');
+  assert.equal(xrp.counterTotal, 5);
+  assert.deepEqual(group.totals, [{ currency: 'RLUSD', value: 600 }, { currency: 'XRP', value: 5 }]);
+});
