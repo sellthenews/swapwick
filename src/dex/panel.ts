@@ -1600,8 +1600,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         <div class="hold-main">
           <strong>${escapeHtml(row.name)}</strong>
           <span class="dex-muted">${escapeHtml(row.issuer ? short(row.issuer) : native)}</span>
-          <p>${escapeHtml(t('acct.worth'))}: ${worth}</p>
-          <span class="hold-qty">${fmt(row.amount)} ${escapeHtml(row.name)}</span>
+          <p class="hold-worth">${escapeHtml(t('acct.worth'))}: ${worth}</p>
+          <span class="dex-muted">${fmt(row.amount)} ${escapeHtml(row.name)}</span>
           <span class="hold-bar" title="${share.toFixed(1)}%"><i style="width:${Math.min(100, share)}%"></i></span>
         </div>
         <div class="hold-side ${pnlClass}">
