@@ -747,7 +747,9 @@ async function openXappSign(s: XummLike, ledger: LedgerId, tx: TxJson, token: st
     new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2_000)),
   ]);
   if (grace) return grace;
-  if (!sawSigned) return { signed: false, reason: 'rejected' };
+  // The sheet closed and no answer came over the websocket. That is not a decline: a signed
+  // payload whose message was lost looks the same. Say so, and let the caller check the ledger.
+  if (!sawSigned) return { signed: false, reason: 'unconfirmed' };
   const rest = await Promise.race([
     outcome,
     new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 18_000)),

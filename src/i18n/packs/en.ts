@@ -26,6 +26,7 @@ export const messages: Record<string, string> = {
     'xapp.opened': 'Opened in Xaman',
     'xapp.signed': 'Signed',
     'xapp.rejected': 'Xaman rejected this request. Nothing was sent.',
+    'xapp.unconfirmed': 'No confirmation came back from Xaman. The transaction may have gone through. Check History before trying again.',
     'xapp.expired': 'This request expired. Nothing was sent.',
     'xapp.cancel': 'Cancel',
     'xapp.open': 'Open in Xaman',
