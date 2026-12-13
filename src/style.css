@@ -7669,6 +7669,10 @@ textarea,
   text-align: left;
 }
 .hold-card p { margin: 4px 0; }
+.hold-main .hold-qty {
+  color: #2dd4bf;
+  font-weight: 600;
+}
 .hold-side {
   display: flex;
   flex-direction: column;
