@@ -6,8 +6,8 @@
 // by Vite, safe to keep). Cross-origin market-data requests are never
 // intercepted. Scope is "./" so this works at root and subpaths.
 
-const CACHE_ASSETS = 'opencharts-assets-v109';
-const CACHE_PAGES = 'opencharts-pages-v109';
+const CACHE_ASSETS = 'opencharts-assets-v110';
+const CACHE_PAGES = 'opencharts-pages-v110';
 
 // Filled at build time with the shell the trade form needs. Empty in dev.
 const PRECACHE = [];
@@ -41,6 +41,11 @@ self.addEventListener('activate', (event) => {
 
 function isHashedAsset(url) {
   return /\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i.test(url.pathname);
+}
+
+function isAppNavigation(url) {
+  const scopePath = new URL(self.registration.scope).pathname;
+  return url.pathname === scopePath || url.pathname === scopePath + 'index.html';
 }
 
 function isAlwaysFresh(url) {
@@ -141,6 +146,14 @@ self.addEventListener('fetch', (event) => {
 
   if (isAlwaysFresh(url)) {
     event.respondWith(fetch(request).catch(() => caches.match(request).then((r) => r || fetch(request))));
+    return;
+  }
+
+  // Only the app itself gets the cached shell. Other pages (privacy.html, terms.html)
+  // are real documents: serving the shell for them opened the chart, and storing
+  // them as the shell would replace the app with a legal page.
+  if (request.mode === 'navigate' && !isAppNavigation(url)) {
+    event.respondWith(fetch(request).catch(() => caches.match(request).then((r) => r || Response.error())));
     return;
   }
 
