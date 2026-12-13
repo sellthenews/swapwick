@@ -9,7 +9,7 @@ import { getSource } from './sources';
 import type { PairId, Ticker } from './sources';
 import { assetIconHtml, hydrateAssetIcons } from './asset-icon';
 import { displayPairName, formatPairLabel } from './sources';
-import { CURATED_XAHAU_PAIRS, CURATED_XRPL_PAIRS, XAHAU_DEFAULT_PAIR, XRPL_DEFAULT_PAIR, type DexPairRef } from './sources/ledger-tokens';
+import { CURATED_XAHAU_PAIRS, CURATED_XRPL_PAIRS, XAHAU_DEFAULT_PAIR, XRPL_DEFAULT_PAIR, encodeXrplCurrency, type DexPairRef } from './sources/ledger-tokens';
 import { pinNativeFirst } from './dex/native-first';
 import { rememberDexPair } from './sources/dex';
 import { loadDexNetworkId } from './sources/dex-networks';
@@ -20,6 +20,8 @@ import { onXamanChange } from './dex/xaman';
 import type { LedgerId } from './dex/tx';
 import { isKeptMarket } from './state-version';
 import { VERIFIED_RWA } from './config/verifiedRWA';
+import { getStocksProxyUrl } from './config';
+import { fetchServerPrices, serverPriceKey, type PriceLedger, type WireToken } from './dex/server-prices';
 import { DIRECTORY_ROW_PX, DIRECTORY_WINDOW, directoryWindow } from './watchlist-window';
 
 /** Liquid XRPL markets. Issuers checked against the account Domain or the publisher's xrp-ledger.toml. */
@@ -943,6 +945,7 @@ export class WatchlistPanel {
     const seq = ++this.dirQuoteSeq;
     const src = getSource('dex');
     if (!src || !rows.length) return;
+    void this.paintServerDirectoryPrices(rows, seq);
     let cursor = 0;
     const worker = async (): Promise<void> => {
       while (cursor < rows.length) {
@@ -966,6 +969,38 @@ export class WatchlistPanel {
     };
     const n = Math.min(4, rows.length);
     await Promise.all(Array.from({ length: n }, () => worker()));
+  }
+
+  /**
+   * The Worker prices many tokens in one request. Rows that still show a dash get that price at once;
+   * the per-token ticker below follows and adds the 24 h change. Any failure leaves the rows as they were.
+   */
+  private async paintServerDirectoryPrices(rows: HTMLElement[], seq: number): Promise<void> {
+    const byId = new Map(this.listPairs().map((pair) => [pair.id, pair]));
+    const asked = new Map<PriceLedger, Array<{ pairId: string; token: WireToken }>>();
+    for (const row of rows) {
+      const pairId = row.dataset.pair;
+      const pair = pairId ? byId.get(pairId) : undefined;
+      if (!pairId || !pair?.baseIssuer || pair.kind === 'gt') continue;
+      if (pair.networkId !== 'xrpl' && pair.networkId !== 'xahau') continue;
+      if (pair.quote !== (pair.networkId === 'xahau' ? 'XAH' : 'XRP') || this.quotes.has(`dex:${pairId}`)) continue;
+      const list = asked.get(pair.networkId) ?? [];
+      list.push({ pairId, token: { currency: encodeXrplCurrency(pair.base), issuer: pair.baseIssuer } });
+      asked.set(pair.networkId, list);
+    }
+    const proxy = getStocksProxyUrl();
+    for (const [ledger, list] of asked) {
+      const prices = await fetchServerPrices(proxy, ledger, list.map((item) => item.token));
+      if (seq !== this.dirQuoteSeq) return;
+      for (const item of list) {
+        const price = prices.get(serverPriceKey(item.token));
+        if (typeof price !== 'number' || !(price > 0) || this.quotes.has(`dex:${item.pairId}`)) continue;
+        const sel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(item.pairId) : item.pairId.replace(/"/g, '\\"');
+        this.root.querySelectorAll<HTMLElement>(`.watch-row.is-token[data-pair="${sel}"] .watch-last`).forEach((el) => {
+          if (el.textContent === '—') el.textContent = formatPrice(price);
+        });
+      }
+    }
   }
 
   private paintDirectoryQuote(pairId: string, ticker: Ticker): void {
