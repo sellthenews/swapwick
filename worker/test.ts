@@ -937,6 +937,10 @@ test('book mid and AMM spot give XRP per token', async () => {
   assert.equal(midFromOffers([], [bid], 'MAG'), 1.29);
   assert.equal(midFromOffers([], [], 'MAG'), null);
   assert.equal(midFromOffers([ask], [bid], 'OTHER'), null);
+  // A spent offer listed with a funded amount of ~0 must not drag the mid to half.
+  const dustAsk = { TakerGets: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '5360' }, TakerPays: '202089158', taker_gets_funded: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '0.00000087902' }, taker_pays_funded: '0' };
+  assert.equal(midFromOffers([dustAsk, ask], [bid], 'MAG'), (1.3 + 1.29) / 2);
+  assert.equal(midFromOffers([dustAsk], [bid], 'MAG'), 1.29);
   const amm = { amm: { amount: '1000000000', amount2: { currency: 'MAG', issuer: PRICE_ISSUER_B, value: '500' } } };
   assert.equal(spotFromAmm(amm, 'MAG'), 2);
   assert.equal(spotFromAmm({ amm: { amount: '1', amount2: '2' } }, 'MAG'), null);

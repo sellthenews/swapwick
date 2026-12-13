@@ -1013,6 +1013,8 @@ export function rlusdPerXrpFromOffers(payRlusd: readonly OfferLike[], payXrp: re
     const { gets, pays } = offerSides(offer);
     if (!gets || !pays || gets.currency !== 'XRP' || pays.currency !== 'RLUSD' || !(gets.value > 0)) continue;
     const px = pays.value / gets.value;
+    // A fully spent offer can still be listed with a funded amount of ~0; it gives a price of 0.
+    if (!(px > 0) || !Number.isFinite(px)) continue;
     if (ask == null || px < ask) ask = px;
   }
   let bid: number | null = null;
@@ -1020,6 +1022,7 @@ export function rlusdPerXrpFromOffers(payRlusd: readonly OfferLike[], payXrp: re
     const { gets, pays } = offerSides(offer);
     if (!gets || !pays || gets.currency !== 'RLUSD' || pays.currency !== 'XRP' || !(pays.value > 0)) continue;
     const px = gets.value / pays.value;
+    if (!(px > 0) || !Number.isFinite(px)) continue;
     if (bid == null || px > bid) bid = px;
   }
   if (ask != null && bid != null) return (ask + bid) / 2;
@@ -1035,6 +1038,8 @@ export function xrpPerTokenFromOffers(payXrp: readonly OfferLike[], payToken: re
     const { gets, pays } = offerSides(offer);
     if (!gets || !pays || decodeXrplCurrency(gets.currency) !== code || pays.currency !== quoteCode || !(gets.value > 0)) continue;
     const px = pays.value / gets.value;
+    // A fully spent offer can still be listed with a funded amount of ~0; it gives a price of 0.
+    if (!(px > 0) || !Number.isFinite(px)) continue;
     if (ask == null || px < ask) ask = px;
   }
   let bid: number | null = null;
@@ -1042,6 +1047,7 @@ export function xrpPerTokenFromOffers(payXrp: readonly OfferLike[], payToken: re
     const { gets, pays } = offerSides(offer);
     if (!gets || !pays || gets.currency !== quoteCode || decodeXrplCurrency(pays.currency) !== code || !(pays.value > 0)) continue;
     const px = gets.value / pays.value;
+    if (!(px > 0) || !Number.isFinite(px)) continue;
     if (bid == null || px > bid) bid = px;
   }
   if (ask != null && bid != null) return (ask + bid) / 2;

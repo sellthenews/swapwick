@@ -435,6 +435,15 @@ test('book mids and AMM reserves', () => {
     'USD',
   );
   close(token ?? 0, 1.75);
+  const dust = xrpPerTokenFromOffers(
+    [
+      { TakerGets: { currency: 'USD', value: '5000' }, TakerPays: '200000000', taker_gets_funded: { currency: 'USD', value: '0.0000009' }, taker_pays_funded: '0' },
+      { TakerGets: { currency: 'USD', value: '10' }, TakerPays: '20000000' },
+    ],
+    [{ TakerGets: '15000000', TakerPays: { currency: 'USD', value: '10' } }],
+    'USD',
+  );
+  close(dust ?? 0, 1.75);
   const amm = rlusdPerXrpFromAmmTx({
     ledger_index: 42,
     tx: { TransactionType: 'Payment' },
