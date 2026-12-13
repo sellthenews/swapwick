@@ -209,7 +209,8 @@ test('tokens received with nothing spent are airdrops, and sending them is not a
   assert.equal(drop.bought, 0);
   assert.equal(drop.avgBuy, null);
   assert.equal(drop.remaining, 10);
-  assert.equal(drop.unrealizedXrp, 0);
+  // Given tokens cost nothing, so their whole value is profit: 10 x 2.
+  assert.equal(drop.unrealizedXrp, 20);
   assert.equal(drop.roiPct, null);
   assert.equal(bought.winRate, null);
 
@@ -226,11 +227,13 @@ test('tokens received with nothing spent are airdrops, and sending them is not a
   assert.equal(row(sold, 'USD').realizedXrp, 60);
   assert.equal(row(sold, 'USD').remaining, 0);
   const dumped = row(sold, 'DROP');
-  assert.equal(dumped.realizedXrp, 0);
+  // Selling given tokens for 5 XRP is a 5 XRP profit.
+  assert.equal(dumped.realizedXrp, 5);
   assert.equal(dumped.avgBuy, null);
   assert.deepEqual(dumped.flags, ['airdrop/transfer']);
   assert.equal(sold.bestTrade?.pnlXrp, 60);
-  assert.equal(sold.worstTrade?.basisXrp, 30);
+  assert.equal(sold.worstTrade?.pnlXrp, 5);
+  assert.equal(sold.worstTrade?.basisXrp, 0);
 });
 
 test('a payment that only sends tokens and XRP is not a sale', () => {
@@ -251,7 +254,8 @@ test('a payment that only sends tokens and XRP is not a sale', () => {
   assert.equal(usd.basisQty, 10);
   assert.equal(usd.giftQty, 2);
   assert.equal(usd.basisPerUnit, 1);
-  assert.equal(usd.unrealizedXrp, 20);
+  // 10 with a cost of 1 marked at 3 is +20, and the 2 given tokens are worth 2 x 3 = 6 on top.
+  assert.equal(usd.unrealizedXrp, 26);
   assert.equal(report.closedTrades, 0);
 });
 
@@ -285,8 +289,8 @@ test('a plain transfer out and back carries the average cost', () => {
   });
   const sold = row(extra, 'USD');
   assert.equal(sold.basisRestored, 10);
-  // The sale takes the 4 gifted tokens first and does not book them. The other 6 use the restored cost of 2.
-  assert.equal(sold.realizedXrp, 6);
+  // The sale takes the 4 given tokens first (cost 0, 12 XRP of the 30). The other 6 use the restored cost of 2 (18 - 12 = 6).
+  assert.equal(sold.realizedXrp, 18);
   assert.equal(extra.closedTrades, 1);
 
   const gifted = computePnl({
@@ -302,7 +306,7 @@ test('a plain transfer out and back carries the average cost', () => {
   assert.equal(gift.basisRestored, 0);
   assert.equal(gift.basisQty, 0);
   assert.equal(gift.giftQty, 8);
-  assert.equal(gift.unrealizedXrp, 0);
+  assert.equal(gift.unrealizedXrp, 32);
 });
 
 test('live balances override the reconstructed remainder', () => {
