@@ -396,14 +396,16 @@ export async function proxyThenOneNode(
 const RPC_SLOTS = 2;
 let rpcSlots = 0;
 const rpcWait: Array<() => void> = [];
+/** Account and holdings calls wait here and go before everything in rpcWait. */
+const rpcWaitFirst: Array<() => void> = [];
 
-function takeRpcSlot(): Promise<void> {
+function takeRpcSlot(first = false): Promise<void> {
   if (rpcSlots < RPC_SLOTS) {
     rpcSlots += 1;
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    rpcWait.push(() => {
+    (first ? rpcWaitFirst : rpcWait).push(() => {
       rpcSlots += 1;
       resolve();
     });
@@ -412,7 +414,7 @@ function takeRpcSlot(): Promise<void> {
 
 function freeRpcSlot(): void {
   rpcSlots -= 1;
-  const next = rpcWait.shift();
+  const next = rpcWaitFirst.shift() ?? rpcWait.shift();
   if (next) next();
 }
 
@@ -457,8 +459,9 @@ async function browserLedgerRound(
   urls: string[],
   payload: unknown,
   proxy: string | null,
+  first = false,
 ): Promise<{ result: Record<string, unknown> | null; retryable: boolean; error: string }> {
-  await takeRpcSlot();
+  await takeRpcSlot(first);
   try {
     return await tryProxyThenNodes(urls, payload, proxy);
   } finally {
@@ -542,7 +545,7 @@ export async function ledgerRpc<T = Record<string, unknown>>(
   network: DexNetwork,
   method: LedgerRpcMethod,
   params: Record<string, unknown> = {},
-  opts?: { attempts?: number; fresh?: boolean },
+  opts?: { attempts?: number; fresh?: boolean; first?: boolean },
 ): Promise<T> {
   const urls = networkRpcUrls(network, method);
   if (!urls.length) throw new Error(`No official RPC for ${network.name}`);
@@ -556,7 +559,7 @@ export async function ledgerRpc<T = Record<string, unknown>>(
     const proxy = workerRpcUrl(network.id);
     let lastErr: Error | null = null;
     for (let attempt = 0; attempt < attempts; attempt++) {
-      const round = await browserLedgerRound(urls, payload, proxy);
+      const round = await browserLedgerRound(urls, payload, proxy, opts?.first === true);
       if (!round.result && winnerUrl) winnerUrl = null;
       if (round.result) {
         writeRpcCache(network.id, method, params, round.result);

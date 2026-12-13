@@ -2604,19 +2604,38 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const seq = ++priceSeq;
     const led = ledger;
     holdingsFlight = (async () => {
-      const [snapR, offersR] = await Promise.allSettled([fetchAccount(led, addr), fetchOpenOffers(led, addr)]);
+      const offersP = Promise.allSettled([fetchOpenOffers(led, addr)]).then(([r]) => r);
+      const snapR = (await Promise.allSettled([fetchAccount(led, addr)]))[0];
       if (seq !== priceSeq) return;
+      let firstPass: Promise<boolean> | null = null;
       if (snapR.status === 'fulfilled') {
         account = snapR.value;
         accountErr = '';
         paintAccountRows();
-        void loadTokenPrices(seq).then((ok) => {
+        // Prices start now, from the trust lines. They do not wait for the open offers.
+        firstPass = loadTokenPrices(seq);
+      } else if (!account) {
+        accountErr = snapR.reason instanceof Error ? snapR.reason.message : String(snapR.reason);
+      }
+      const offersR = await offersP;
+      if (seq !== priceSeq) return;
+      if (firstPass) {
+        const lineKeys = new Set(account?.lines.map((l) => `${decodeXrplCurrency(l.currency)}.${l.issuer}`) ?? []);
+        const offerOnly =
+          offersR.status === 'fulfilled' &&
+          offersR.value.some((o) =>
+            [o.gets, o.pays].some((a) => a.issuer && !lineKeys.has(`${decodeXrplCurrency(a.currency)}.${a.issuer}`)),
+          );
+        // Rare: an offer for a token without a trust line. Price the whole set once more.
+        if (offerOnly) {
+          liveOffers = offersR.value;
+          firstPass = firstPass.then((ok) => (seq !== priceSeq ? ok : loadTokenPrices(seq)));
+        }
+        void firstPass.then((ok) => {
           if (seq !== priceSeq || !ok) return;
           pricesReady = true;
           paintAccountRows();
         });
-      } else if (!account) {
-        accountErr = snapR.reason instanceof Error ? snapR.reason.message : String(snapR.reason);
       }
       if (offersR.status === 'fulfilled') {
         liveOffers = offersR.value;
