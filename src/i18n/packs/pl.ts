@@ -42,6 +42,8 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'Wpłać do puli',
     'xapp.withdraw': 'Wypłać z puli',
     'xapp.cancelOffer': 'Anuluj otwarte zlecenie',
+    'xapp.tryAgain': 'Spróbuj ponownie',
+    'xapp.noAccount': 'Nie udało się wczytać konta Xaman. Wykresy i notowania działają.',
     'xapp.notReady': 'Podpisywanie w Xaman nie jest jeszcze włączone. Wykresy i notowania działają. Nic nie zostanie podpisane, dopóki podpisywanie nie ruszy.',
     'xapp.switchNetwork': 'Zmień sieć w Xamanie',
     'xapp.onlyMain': 'W tej xApp działają tylko mainnet XRPL i Xahau.',

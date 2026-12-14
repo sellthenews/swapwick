@@ -8204,6 +8204,23 @@ html.xapp #live-status {
   font-size: 14px;
 }
 
+.xaman-config-note .xaman-retry {
+  margin-left: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--btn);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.xaman-config-note .xaman-retry:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 #legal-overlay {
   position: fixed;
   inset: 0;

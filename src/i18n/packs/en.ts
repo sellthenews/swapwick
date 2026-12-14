@@ -41,6 +41,8 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'Deposit into the pool',
     'xapp.withdraw': 'Withdraw from the pool',
     'xapp.cancelOffer': 'Cancel an open offer',
+    'xapp.tryAgain': 'Try again',
+    'xapp.noAccount': 'Your Xaman account did not load. Charts and quotes still work.',
     'xapp.notReady': 'Xaman signing is not available yet. Charts and quotes stay open. Nothing is signed until signing is turned on.',
     'xapp.switchNetwork': 'Switch the network in Xaman',
     'xapp.onlyMain': 'Only XRPL mainnet and Xahau are supported here.',

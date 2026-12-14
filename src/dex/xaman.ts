@@ -120,6 +120,7 @@ const listeners = new Set<(s: XamanState) => void>();
 
 function emit(): void {
   for (const fn of listeners) fn({ ...state });
+  if (state.account) hideAccountNote();
 }
 
 export function onXamanChange(fn: (s: XamanState) => void): () => void {
@@ -132,16 +133,19 @@ export function xamanState(): XamanState {
   return { ...state };
 }
 
-/** Public API key only. Anything that does not look like a key is ignored. */
+const KEY_TIMEOUT_MS = 6_000;
+const XAPP_ACCOUNT_TIMEOUT_MS = 10_000;
+
+/** Public API key only. Anything that does not look like a key is ignored. A failure is not cached. */
 export function getXamanApiKey(): Promise<string | null> {
   if (apiKeyPromise) return apiKeyPromise;
-  apiKeyPromise = (async () => {
+  const pending = (async () => {
     const fromBuild = String(import.meta.env?.VITE_XAMAN_API_KEY ?? '').trim();
     if (UUID_RE.test(fromBuild)) return fromBuild;
     const base = getStocksProxyUrl();
     if (!base) return null;
     try {
-      const res = await fetch(`${base}/xaman/config`, { headers: { Accept: 'application/json' } });
+      const res = await fetch(`${base}/xaman/config`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(KEY_TIMEOUT_MS) });
       if (!res.ok) return null;
       const body = (await res.json()) as { apiKey?: unknown };
       return typeof body.apiKey === 'string' && UUID_RE.test(body.apiKey) ? body.apiKey : null;
@@ -149,7 +153,12 @@ export function getXamanApiKey(): Promise<string | null> {
       return null;
     }
   })();
-  return apiKeyPromise;
+  apiKeyPromise = pending;
+  void pending.then((key) => {
+    // Try the Worker again next time instead of keeping a failed or timed-out answer.
+    if (!key && apiKeyPromise === pending) apiKeyPromise = null;
+  });
+  return pending;
 }
 
 function loadScript(src: string): Promise<void> {
@@ -292,28 +301,91 @@ function observeXamanNetwork(nodetype: unknown, networkId: unknown, nodewss?: un
   }
 }
 
-export async function initXaman(): Promise<void> {
+/** One line under the header with an optional "Try again" button. */
+function showXamanNote(kind: 'key' | 'account' | null, text = ''): void {
+  const note = document.querySelector<HTMLElement>('#xaman-config-note');
+  if (!note) return;
+  if (!kind) {
+    note.hidden = true;
+    note.textContent = '';
+    delete note.dataset.kind;
+    return;
+  }
+  note.dataset.kind = kind;
+  note.textContent = '';
+  const msg = document.createElement('span');
+  msg.textContent = text;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'xaman-retry';
+  retry.textContent = t('xapp.tryAgain');
+  retry.addEventListener('click', () => {
+    retry.disabled = true;
+    void retryXaman();
+  });
+  note.append(msg, ' ', retry);
+  note.hidden = false;
+}
+
+function hideAccountNote(): void {
+  const note = document.querySelector<HTMLElement>('#xaman-config-note');
+  if (note?.dataset.kind === 'account' && state.account) showXamanNote(null);
+}
+
+let initRun: Promise<void> | null = null;
+let accountRetries = 0;
+
+/**
+ * "Try again": fetch the key again, then read the xApp account again. Each run shows the note
+ * again (with a fresh button) if it still fails. When the SDK is up but the account still does
+ * not come after one retry, reload the xApp page so Xaman hands over a new session.
+ */
+async function retryXaman(): Promise<void> {
+  const inside = inXapp() || Boolean(xappOtt());
+  if (inside && sdk && state.configured && !state.account && accountRetries >= 1) {
+    location.reload();
+    return;
+  }
+  if (sdk && !state.account) accountRetries += 1;
+  await initXamanOnce().catch(() => undefined);
+}
+
+export function initXaman(): Promise<void> {
+  if (!initRun) {
+    initRun = initXamanOnce().finally(() => {
+      initRun = null;
+    });
+  }
+  return initRun;
+}
+
+async function initXamanOnce(): Promise<void> {
   const key = await getXamanApiKey();
   state.configured = Boolean(key);
   emit();
   const inside = inXapp() || Boolean(xappOtt());
-  const note = document.querySelector<HTMLElement>('#xaman-config-note');
   if (!key) {
-    if (note) {
-      note.hidden = false;
-      note.textContent = t('xapp.notReady');
-    }
+    showXamanNote('key', t('xapp.notReady'));
     emit();
     return;
   }
-  if (note) note.hidden = true;
+  showXamanNote(null);
   if (!inside) {
     const saved = readSavedAccount();
     if (saved) state.account = saved;
   }
   if (inside || localStorage.getItem('opencharts:xaman-used') === '1' || state.account) {
+    // In the xApp the account must arrive. If it does not within the timeout, say so and offer a retry.
+    // The read keeps going; a late account hides the note.
+    let accountTimer = 0;
+    if (inside) {
+      accountTimer = window.setTimeout(() => {
+        if (!state.account) showXamanNote('account', t('xapp.noAccount'));
+      }, XAPP_ACCOUNT_TIMEOUT_MS);
+    }
     try {
       const ready = await ensureSdk();
+      if (inside && !ready) showXamanNote('account', t('xapp.noAccount'));
       if (inside && ready) {
         let ott = await ready.environment?.ott?.catch(() => null) ?? null;
         if (!accountFromXamanOtt(ott)) ott = await ready.environment?.ott?.catch(() => null) ?? null;
@@ -332,11 +404,16 @@ export async function initXaman(): Promise<void> {
         }
         // Saved xApp state can restore an older network. The live Xaman network wins.
         observeXamanNetwork(networkType ?? ott?.nodetype, networkId ?? ott?.networkid, nodewss);
+        if (!state.account) showXamanNote('account', t('xapp.noAccount'));
       }
     } catch {
       /* stays signed out; do not open a QR */
+      if (inside) showXamanNote('account', t('xapp.noAccount'));
+    } finally {
+      window.clearTimeout(accountTimer);
     }
     emit();
+    hideAccountNote();
   }
 }
 
