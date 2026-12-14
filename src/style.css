@@ -9285,3 +9285,39 @@ html.xapp[data-xapp-tab="trade"] [data-dex-tab="account"] {
 .hold-side.down .hold-actions button {
   color: var(--hold-loss);
 }
+
+/* Pull to refresh (touch screens only). Fixed, so it never moves the layout. */
+.ptr-indicator {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: 60;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--panel, #101a24);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -44px);
+  transition: opacity 0.15s ease;
+}
+.ptr-ring {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(45, 212, 191, 0.3);
+  border-top-color: #2dd4bf;
+  transform: rotate(var(--ptr-turn, 0deg));
+}
+.ptr-indicator.is-armed .ptr-ring { border-top-color: #2dd4bf; border-right-color: #2dd4bf; }
+.ptr-indicator.is-refreshing .ptr-ring { animation: ptr-spin 0.8s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+html.xapp #dex-body,
+html.xapp #dex-panel,
+#workspace {
+  overscroll-behavior-y: contain;
+}

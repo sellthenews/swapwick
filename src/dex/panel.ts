@@ -152,6 +152,10 @@ function unreadableAmount(form: HTMLFormElement, names: string[]): boolean {
 export interface DexPanelApi {
   setPair(sourceId: string, pairId: string): void;
   setVisible(on: boolean): void;
+  /** Pull to refresh: balances first, then holdings, offers, history and the order book. */
+  refreshAll(): Promise<void>;
+  /** Pull to refresh: balances only. */
+  refreshForPull(): Promise<void>;
 }
 
 type DexHost = HTMLElement & {
@@ -3201,6 +3205,15 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   });
 
   const api: DexPanelApi = {
+    async refreshForPull(): Promise<void> {
+      // Balances only (account_info + trust lines, first priority). Book and prices keep their own polling.
+      await refreshBalanceNow();
+    },
+    async refreshAll(): Promise<void> {
+      // Balances first (account_info + trust lines are first-priority ledger calls), then the rest, like the post-sign refresh.
+      await refreshBalanceNow();
+      await Promise.allSettled([refreshAccount(), loadBook()]);
+    },
     setPair(sourceId: string, pairId: string): void {
       if (sourceId !== 'dex') return;
       const ref = lookupDexPair(pairId);

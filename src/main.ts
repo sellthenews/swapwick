@@ -1,3 +1,5 @@
+import { installPullRefresh } from './pull-refresh';
+import { currentPullView, pullEnabled } from './pull-scope';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Swapwick contributors
 
@@ -3021,6 +3023,14 @@ async function checkFreshBuild(): Promise<void> {
     /* offline or old host without version.json */
   }
 }
+
+// Pull to refresh (touch only): balances only, and only on the trade tabs.
+installPullRefresh({
+  enabled: () => pullEnabled(currentPullView()),
+  refresh: async () => {
+    if (dexPanel) await dexPanel.refreshForPull();
+  },
+});
 
 void checkFreshBuild();
 }
