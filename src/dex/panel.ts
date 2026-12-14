@@ -566,9 +566,37 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }, wait);
   }
 
+  /** True while the user is typing in, or has a picker open on, one of the panel's form fields. */
+  function formFieldFocused(): boolean {
+    const a = document.activeElement;
+    return (a instanceof HTMLInputElement || a instanceof HTMLSelectElement || a instanceof HTMLTextAreaElement) && body.contains(a);
+  }
+
+  /**
+   * A book refresh while a field is focused. Replacing the form would drop the focus and close the phone keypad,
+   * so only the computed outputs are repainted and every input element stays where it is.
+   */
+  function softBookRefresh(): void {
+    if (tab === 'trade') {
+      const form = body.querySelector<HTMLFormElement>('[data-dex-form="trade"]');
+      const priceEl = form?.querySelector<HTMLInputElement>('[name="price"]');
+      if (priceEl && orderType === 'limit' && !priceTouched && document.activeElement !== priceEl && book) {
+        const s = spread(book);
+        const ref = side === 'buy' ? s.ask : s.bid;
+        const next = ref != null ? formatAmountInput(ref, 8) : '';
+        if (next && priceEl.value !== next) priceEl.value = next;
+      }
+      updateEstimate();
+    } else if (tab === 'swap') {
+      const form = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
+      if (form) paintSwapQuote(form);
+    }
+  }
+
   function refreshBookView(): void {
     if (tab !== 'book' && tab !== 'trade' && tab !== 'swap') return;
     if (tab === 'book') scheduleBookPaint();
+    else if (formFieldFocused()) softBookRefresh();
     else render();
   }
 
@@ -1832,6 +1860,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const samePair = paintedPair === renderedPair;
     renderedPair = paintedPair;
     const kept = new Map<string, string>();
+    // If a field is focused and has to be replaced, put the focus and caret back on its twin.
+    const prev = document.activeElement;
+    const refocus = prev instanceof HTMLInputElement && body.contains(prev) && prev.form && prev.name
+      ? { form: prev.form.dataset.dexForm ?? '', name: prev.name, start: prev.selectionStart, end: prev.selectionEnd }
+      : null;
     body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('form [name]').forEach((el) => kept.set(`${el.form?.dataset.dexForm}:${el.name}`, el.value));
     body.innerHTML = html;
     if (tab === 'account') body.scrollTop = keepScroll;
@@ -1842,6 +1875,17 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const v = kept.get(`${el.form?.dataset.dexForm}:${el.name}`);
       if (v !== undefined && v !== '') el.value = v;
     });
+    if (refocus && document.activeElement !== prev) {
+      const twin = Array.from(body.querySelectorAll<HTMLInputElement>('form input[name]')).find((el) => el.name === refocus.name && (el.form?.dataset.dexForm ?? '') === refocus.form);
+      if (twin) {
+        twin.focus({ preventScroll: true });
+        try {
+          if (refocus.start != null && refocus.end != null) twin.setSelectionRange(refocus.start, refocus.end);
+        } catch {
+          /* input types without a caret */
+        }
+      }
+    }
     if (tab === 'book') {
       paintBook();
       drawDepth();
@@ -2708,7 +2752,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (tab === 'account') render();
     if (tab === 'amm') {
       await loadAmm();
-      render();
+      // A refresh must not replace the field the user is typing in.
+      if (!formFieldFocused()) render();
     }
   }
 
