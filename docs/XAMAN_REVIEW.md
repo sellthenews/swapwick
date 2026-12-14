@@ -12,11 +12,11 @@ Swapwick does not build `SetRegularKey` or `SignerListSet`.
 | `AMMWithdraw` | Remove liquidity |
 | `OfferCancel` | Cancel an open offer |
 
-Each action is one signature. Swapwick does not add its own charge. Xaman shows its own service fee on the sign screen.
+Each action is one signature. Swapwick charges nothing. The network fee is shown in Xaman before you sign, and on AMM trades the pool charges its trading fee.
 
 ## xApp behavior
 
 - `xAppToken` signs the account in when `accountaccess` is `FULL`. There is no Connect button and no QR.
 - The user taps Sign before `openSignRequest`. The app does not poll the payload.
-- Close sends `xapp.close()` or `{command:'close'}`.
+- There is no Close control in the xApp; Xaman's own back gesture leaves the app.
 - Links that leave this host use `openBrowser`. Support opens https://x.com/swapwick. Privacy and Terms stay on this site.

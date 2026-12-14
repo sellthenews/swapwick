@@ -21,7 +21,7 @@ Swapwick is independent and is not affiliated with XRPL Labs or Xaman.
 - **Intervals** from 1m to 1M (quick buttons: 15m, 1h, 4h, 1D, 1W). Missing intervals are aggregated in `src/sources/aggregate.ts`. The chart opens on 1h.
 - **Price scales:** logarithmic, percent, indexed to 100, inverted, auto. **Layouts:** 1, 2 or 4 charts. **Time zone:** local, New York or UTC.
 - **Compare:** overlay other symbols in percent.
-- **Themes:** Light, Dark, Dim, Swapwick. **Languages:** 14.
+- **Theme:** one Swapwick theme, with adjustable chart colors. **Languages:** 14.
 - Save or copy the chart as an image.
 
 ### Indicators
@@ -37,7 +37,7 @@ Price alerts (≥ / ≤), crosses of a trend or horizontal line, RSI crossing 70
 - **Local first:** drawings, watchlists, templates, alerts and settings stay in your browser (`localStorage`). *Settings → Export/Import data* makes a JSON backup; nothing is uploaded.
 - **Templates:** save the current indicators and Fib/line defaults under a name and load them later.
 - **No accounts:** there is no Swapwick sign-in or cloud sync. Inside the Xaman xApp, settings use the Xaman user store.
-- **PWA:** installable, with a service worker (network-first for HTML and `version.json`, cache-first for hashed assets). See [docs/ANDROID-BUILD.md](docs/ANDROID-BUILD.md) for an Android (Trusted Web Activity) wrapper.
+- **PWA:** installable, with a service worker (the app HTML served from cache first and refreshed in the background, `version.json` always fetched fresh, cache-first for hashed assets). See [docs/ANDROID-BUILD.md](docs/ANDROID-BUILD.md) for an Android (Trusted Web Activity) wrapper.
 
 ## Architecture
 

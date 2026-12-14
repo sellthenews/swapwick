@@ -18,22 +18,22 @@ First chart paint uses a local candle cache and a short ledger sample on phones.
 | 1 | Cleanup leftovers (CEX, stocks, Yahoo, Gecko networks, dead sources, donation UI) | done | Donation UI removed. Node list is `src/config/ledger-nodes.ts`. Merged with this cleanup. |
 | 2 | QA (build, unit, e2e for touched features) | done | Build, unit tests, and the touched Playwright specs pass. `test.fixme`: three Fib settings-dialog specs and the 15-indicator patch timing spec. Fibonacci math was not changed. |
 | 3 | Xaman-only wallet | done | Connect opens Xaman. Crossmark, GemWallet, and WalletConnect are gone. Merged with this cleanup. |
-| 4 | Xaman xApp compliance | done | `xAppToken` signs the account in, hides every other login, and Close sends the xApp close command. External links use `openBrowser`. Checklist is in `docs/XAMAN_XAPP.md`. Chart colors follow the theme. Phones do not show the favorites drawing bar. |
+| 4 | Xaman xApp compliance | done | `xAppToken` signs the account in, hides every other login, and there is no Close control in the xApp. External links use `openBrowser`. Checklist is in `docs/XAMAN_XAPP.md`. Chart colors follow the theme. Phones do not show the favorites drawing bar. |
 | 5 | One-tap TrustSet | done | Merged in `#33`. Add token signs a TrustSet, then the swap preview continues. |
 | 6 | XRP reserve warning | done | The preview shows base reserve, owner reserve, and spendable XRP. Signing is blocked when spendable XRP is below the step. |
-| 7 | Swap result screen | done | After signing, the panel states the result in plain language, including `tecPATH_PARTIAL`, `tecUNFUNDED_OFFER`, `tecNO_LINE`, `tecINSUF_RESERVE`, and `tefPAST_SEQ`, plus an explorer link. |
+| 7 | Swap result screen | done, later replaced | Since the dev change "Xaman's answer is final", after signing the panel only shows "Signed" (or "Rejected. Nothing was sent.") and does not state the ledger result. Earlier: after signing, the panel states the result in plain language, including `tecPATH_PARTIAL`, `tecUNFUNDED_OFFER`, `tecNO_LINE`, `tecINSUF_RESERVE`, and `tefPAST_SEQ`, plus an explorer link. |
 | 8 | Full portfolio PnL | done | The panel uses `subscribe` from the engine on main (`docs/PNL_ENGINE.md`). It shows total PnL in XRP and USD, the per-token table, losses, win rate, and best and worst token and trade, with a progress bar while older history loads. |
-| 9 | Themes: Terminal + Glass | done | Glass is the default. Terminal uses the sharp dark tokens. Both are CSS variables on `[data-theme]`, with a header quick icon and the settings list. The chart area stays solid. |
+| 9 | Themes: Terminal + Glass | done, later replaced | Outdated: the app now has one Swapwick theme, with adjustable chart colors. Earlier: Glass is the default. Terminal uses the sharp dark tokens. Both are CSS variables on `[data-theme]`, with a header quick icon and the settings list. The chart area stays solid. |
 | 10 | Spec-gap 1 Share Flex Card | done | Best and Worst each draw a PNG with the Swapwick logo and open an X intent with the same numbers. |
 | 11 | Spec-gap 2 Order Book limit orders | done | A book price fills a limit form on the book tab. Placing it signs one limit offer. |
 | 12 | Spec-gap 3 Anti-scam confirm | done | Already on main from the RWA work. Swap stays disabled until “I understand the risk” when the ticker looks like a known stock and the issuer is not the verified RWA. Do not redo. |
 | 13 | Spec-gap 4 Quick Swap summary lines | done | Preview shows Rate, Price impact %, fee as percent + token + USD (green 0% Free on limits), and the note that the network fee is shown in Xaman (no fixed amount). |
 | 14 | Spec-gap 5 xApp fee above confirm | done | The same fee line sits directly above the confirm button inside the xApp. |
 | 15 | Spec-gap 6 Header chrome | done | Badge `XRPL • Xahau • RWA Terminal`, `/` opens pair search, and the header dot is green while the ledger node is answering. |
-| 16 | Spec-gap 7 AGPL footer and GitHub | done | Footer and settings already link AGPL-3.0 and `github.com/sellthenews/opencharts`. Do not redo. |
+| 16 | Spec-gap 7 AGPL footer and GitHub | done | Footer and settings already link AGPL-3.0 and `github.com/sellthenews/swapwick`. Do not redo. |
 | 17 | Spec-gap 8 Markets tabs | done | All / XRPL DEX / Tokenized Stocks (RWA) / Xahau. AMM, RWA, and XAHAU badges. A row opens that chart. RWA lists only RLUSD and says More verified RWA coming. |
 | 18 | Spec-gap 9 RSI, MACD, four scales | done | A new chart opens with volume, RSI, and MACD panes. Log, percent, indexed-to-100, and invert stay as they were. |
-| 19 | Spec-gap 10 Mobile bottom nav | done | Phones outside the xApp get Chart, Markets, Swap, and PnL on a bottom bar. The page does not scroll sideways at 390px. |
+| 19 | Spec-gap 10 Mobile bottom nav | done | Phones outside the xApp get Tokens, Favourites, Market, and Activity on a bottom bar. The page does not scroll sideways at 390px. |
 | 20 | Redesign layout (`design-target.jpg`) | done | Desktop is the header, the left drawing rail, the center chart with PnL under it, and a right column that keeps markets above the DEX (including Quick Swap). Phones still give the sheet to the swap. |
 | 21 | RWA tab | done | The Tokenized Stocks tab lists only verified RLUSD and says more verified RWA are coming. |
 | 22 | AMM deposit and withdraw | done | The AMM tab deposits and withdraws through Xaman. Each is one signature. |
