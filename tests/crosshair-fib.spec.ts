@@ -115,7 +115,7 @@ test('right-click cancels an in-progress drawing, exits the tool, and Remove onl
   await page.mouse.click(handle!.x, handle!.y, { button: 'right' });
   const menu = page.locator('#chart-menu');
   await expect(menu).toBeVisible();
-  const remove = menu.getByRole('menuitem', { name: 'Remove', exact: true });
+  const remove = menu.getByRole('menuitem', { name: 'Remove drawing', exact: true });
   await expect(remove).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();

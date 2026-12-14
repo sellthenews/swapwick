@@ -37,7 +37,8 @@ import { type IndicatorInstance, type IndicatorKind } from './indicators/types';
 import { macd, rsi } from './indicators/math';
 import { describeLoadError } from './load-error';
 import { BUILTIN_INTERVALS, HISTORY_PAGE, MAX_HISTORY, displayPairName, formatPairLabel, getSource, intervalLabel, intervalSeconds, isIntervalId, loadIntervalFavorites, parseIntervalId, saveIntervalFavorites, sources } from './sources';
-import { defaultPairFor, lookupDexPair, rememberDexPair, searchDexSymbols } from './sources/dex';
+import { defaultPairFor, fetchPoolTrades, lookupDexPair, rememberDexPair, searchDexSymbols } from './sources/dex';
+import { clipOutlierWicks, filterOutlierWicks, loadHideOutlierWicks, saveHideOutlierWicks, type WickTrade } from './wick-filter';
 import { XAHAU_DEFAULT_PAIR, XRPL_DEFAULT_PAIR } from './sources/ledger-tokens';
 import { DEX_NETWORKS, getDexNetwork, loadDexNetworkId, saveDexNetworkId, saveDexPairId } from './sources/dex-networks';
 import { ledgerUsesSingleProxy, onLedgerRetry } from './sources/ledger-rpc';
@@ -1400,11 +1401,50 @@ function setChartType(next: ChartTypeId): void {
   }
 }
 
+/* "Hide outlier wicks": optional, off by default. See wick-filter.ts. */
+let hideOutlierWicks = loadHideOutlierWicks();
+const wickTrades = new Map<string, { trades: WickTrade[]; at: number }>();
+const wickTradesPending = new Set<string>();
+
+function wickTradesKey(): string {
+  return `${sourceId}|${pairId}`;
+}
+
+async function ensureWickTrades(): Promise<void> {
+  if (!hideOutlierWicks || sourceId !== 'dex') return;
+  const key = wickTradesKey();
+  const hit = wickTrades.get(key);
+  if ((hit && Date.now() - hit.at < 5 * 60_000) || wickTradesPending.has(key)) return;
+  wickTradesPending.add(key);
+  try {
+    const trades = await fetchPoolTrades(pairId);
+    wickTrades.set(key, { trades, at: Date.now() });
+  } catch {
+    wickTrades.set(key, { trades: hit?.trades ?? [], at: Date.now() - 4 * 60_000 });
+  } finally {
+    wickTradesPending.delete(key);
+  }
+  if (hideOutlierWicks && wickTradesKey() === key && lastCandles.length) applyPriceData(lastCandles, false);
+}
+
+/** Candles as painted: true data unless the outlier-wick toggle is on and pool trades are known. */
+function displayCandles(candles: Candle[]): Candle[] {
+  if (!hideOutlierWicks || sourceId !== 'dex' || candles.length < 2) return candles;
+  // Automated browsers get the synthetic sine candles; leave those untouched.
+  if (typeof navigator !== 'undefined' && navigator.webdriver === true) return candles;
+  const hit = wickTrades.get(wickTradesKey());
+  if (!hit || Date.now() - hit.at >= 5 * 60_000) void ensureWickTrades();
+  // Dust filter where pool trades are known, then neighbour-based clipping on every candle.
+  const dedusted = hit?.trades.length ? filterOutlierWicks(candles, hit.trades) : candles;
+  return clipOutlierWicks(dedusted);
+}
+
 function applyPriceData(candles: Candle[], fit: boolean, shift = 0): void {
   const range = !fit ? chart.timeScale().getVisibleLogicalRange() : null;
   candles = candles.filter(isValidCandle);
   lastCandles = candles;
   restoringView = true;
+  candles = displayCandles(candles);
   if (!candles.length) {
     lastChartView = null;
     writeSeriesData(series, []);
@@ -1687,7 +1727,7 @@ async function refreshOpenCandle(): Promise<void> {
       if (isSyntheticChartType(chartType) || chartType === 'heikin') {
         applyPriceData(merged, false);
       } else {
-        const view = buildChartView(chartType, merged);
+        const view = buildChartView(chartType, displayCandles(merged));
         lastChartView = view;
         writeSeriesUpdate(series, viewLastPoint(view));
         applyIndicators();
@@ -1893,16 +1933,6 @@ importFile.addEventListener('change', async () => {
     setStatus(t('status.drawingImportFailed', { message }), true);
   }
 });
-
-function extendSelectedFib(): void {
-  const d = drawings.getSelected();
-  if (drawings.toggleExtendRight()) {
-    const on = d?.type === 'fib' ? (d.fib?.extendLines ?? true) : d?.type === 'fibext' ? (d as { extendRight?: boolean }).extendRight : true;
-    setStatus(on ? t('status.fibExtended') : t('status.fibNotExtended'));
-    return;
-  }
-  setStatus(t('status.selectFibExtend'));
-}
 
 fillSources();
 fillNetworks();
@@ -2379,11 +2409,11 @@ initChartMenu(
     },
     alertMenuLabel: (price) => {
       const selected = drawings.getSelected();
-      if (selected?.type === 'hline' || selected?.type === 'orderline') return `Add alert on horizontal line (${selected.price})`;
-      if (selected?.type === 'trend') return 'Add alert on trend line';
-      if (price === null) return 'Add alert';
+      if (selected?.type === 'hline' || selected?.type === 'orderline') return t('menu.alertOnHline', { price: selected.price });
+      if (selected?.type === 'trend') return t('menu.alertOnTrend');
+      if (price === null) return t('menu.addAlert');
       const label = Math.abs(price) >= 1000 ? price.toFixed(2) : Math.abs(price) >= 1 ? price.toFixed(4) : price.toFixed(6);
-      return `Add alert at ${label}`;
+      return t('menu.addAlertAt', { price: label });
     },
     clearDrawings: () => {
       drawings.clearAll();
@@ -2391,18 +2421,25 @@ initChartMenu(
     },
     exportDrawings: () => exportDrawingsFile(),
     importDrawings: () => importFile.click(),
-    extendFib: () => extendSelectedFib(),
     canOpenSettings: () => {
       const t = drawings.getSelected()?.type;
       return t === 'fib' || t === 'fibext';
     },
     openSettings: () => openFibSettings(),
     canRemove: () => drawings.getSelected() !== null,
+    canLongPress: () => drawings.getTool() === 'cursor',
     removeDrawing: () => {
       if (drawings.deleteSelected()) setStatus(t('status.removedDrawing'));
     },
     watchlistLabel: () => formatPairLabel(sourceId, pairId),
     isOnWatchlist: () => watchlist.hasItem(sourceId, pairId),
+    hideWicksOn: () => hideOutlierWicks,
+    toggleHideWicks: () => {
+      hideOutlierWicks = !hideOutlierWicks;
+      saveHideOutlierWicks(hideOutlierWicks);
+      if (hideOutlierWicks) void ensureWickTrades();
+      if (lastCandles.length) applyPriceData(lastCandles, false);
+    },
     toggleWatchlist: () => {
       const label = formatPairLabel(sourceId, pairId);
       if (watchlist.hasItem(sourceId, pairId)) {

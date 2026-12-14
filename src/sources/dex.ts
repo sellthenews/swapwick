@@ -535,3 +535,45 @@ export async function searchDexSymbols(networkId: string, query: string): Promis
 }
 
 export { changePct };
+
+export interface PoolTrade {
+  time: number;
+  price: number;
+  volume: number;
+}
+
+/**
+ * Pool trades with their size in the native coin, for the "Hide outlier wicks" toggle.
+ * AMM pools: the pool account's transactions (about 800 at most). Xahau token/XAH books: the exchange feed.
+ * Empty when the pair has no such trade source; the candles are then left unchanged.
+ */
+export async function fetchPoolTrades(pairId: string): Promise<PoolTrade[]> {
+  const pair = lookupDexPair(pairId);
+  if (!pair || (pair.networkId !== 'xrpl' && pair.networkId !== 'xahau')) return [];
+  const network = getDexNetwork(pair.networkId);
+  if (!network) return [];
+  if (xahauExchangesUrl(pair)) {
+    try {
+      const url = xahauExchangesUrl(pair)!;
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ base_amount?: unknown; counter_amount?: unknown; executed_time?: string }>;
+        const trades: PoolTrade[] = [];
+        for (const row of Array.isArray(rows) ? rows : []) {
+          const price = usdPerXahFromExchange(row as never);
+          const time = row.executed_time ? Date.parse(row.executed_time) / 1000 : NaN;
+          if (price == null || !Number.isFinite(time)) continue;
+          const volume = Number(row.counter_amount);
+          trades.push({ time, price, volume: Number.isFinite(volume) && volume > 0 ? volume : 0 });
+        }
+        if (trades.length) return trades;
+      }
+    } catch {
+      /* fall through to the AMM account */
+    }
+  }
+  const account = await poolAccount(network, pair);
+  if (!account) return [];
+  const txs = await fetchAmmAccountTx(network, account, 8);
+  return tradesFromAccountTx(txs, account, network.native);
+}

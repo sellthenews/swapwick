@@ -2210,7 +2210,7 @@ html.xapp #pair-btn.pair-search {
   display: none;
 }
 
-#chart-menu button {
+#chart-menu button:not([hidden]) {
   display: block;
   width: 100%;
   text-align: left;
@@ -2232,6 +2232,16 @@ html.xapp #pair-btn.pair-search {
   cursor: default;
 }
 
+
+#chart-menu .chart-menu-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--border);
+}
+
+#chart-menu .chart-menu-sep[hidden] {
+  display: none;
+}
 
 #cursor-mode-pop {
   position: absolute;

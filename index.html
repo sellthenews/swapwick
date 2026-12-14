@@ -708,16 +708,20 @@
     </div>
     <input type="file" id="import-file" accept="application/json,.json" hidden />
     <div id="chart-menu" hidden role="menu" aria-label="Chart menu" data-i18n-aria="menu.chartMenu">
-      <button type="button" role="menuitem" data-chart-menu="reset" data-i18n="menu.reset">Reset chart</button>
+      <button type="button" role="menuitem" data-chart-menu="reset" data-i18n="menu.reset">Reset chart view</button>
+      <div class="chart-menu-sep" role="separator"></div>
       <button type="button" role="menuitem" data-chart-menu="copy-price" data-i18n="menu.copyPrice">Copy price</button>
       <button type="button" role="menuitem" data-chart-menu="add-alert" data-i18n="menu.addAlert">Add alert</button>
+      <div class="chart-menu-sep" role="separator"></div>
       <button type="button" role="menuitem" data-chart-menu="watchlist" data-i18n="menu.addWatchGeneric">Add symbol to watchlist</button>
-      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="remove" hidden data-i18n="menu.remove">Remove</button>
-      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="clear-drawings" data-i18n="menu.removeAll">Remove all drawings</button>
+      <div class="chart-menu-sep" role="separator"></div>
+      <button type="button" role="menuitem" data-chart-menu="settings" hidden data-i18n="menu.settings">Drawing settings…</button>
+      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="remove" hidden data-i18n="menu.remove">Remove drawing</button>
       <button type="button" role="menuitem" data-chart-menu="export" data-i18n="menu.export">Export drawings</button>
-      <button type="button" role="menuitem" data-chart-menu="import" data-i18n="menu.import">Import drawings</button>
-      <button type="button" role="menuitem" data-chart-menu="settings" hidden data-i18n="menu.settings">Settings…</button>
-      <button type="button" role="menuitem" data-chart-menu="extend" data-i18n="menu.extendFib">Extend Fib right</button>
+      <button type="button" role="menuitem" data-chart-menu="import" data-i18n="menu.import">Import drawings…</button>
+      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="clear-drawings" data-i18n="menu.removeAll">Delete all drawings…</button>
+      <div class="chart-menu-sep" role="separator"></div>
+      <button type="button" role="menuitemcheckbox" aria-checked="false" data-chart-menu="hide-wicks" data-i18n="menu.hideWicks">Hide outlier wicks</button>
     </div>
     <div id="fib-modal" hidden>
       <div class="fib-modal-backdrop"></div>
