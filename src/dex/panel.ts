@@ -792,7 +792,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const opts = choices.map((a) => `<option value="${escapeHtml(assetKey(a))}"${assetKey(a) === assetKey(asset) ? ' selected' : ''}>${escapeHtml(code(a))}</option>`).join('');
       return `<label class="token-pill"><select name="${selectName}">${opts}</select></label>`;
     }
-    return `<span class="token-pill"><span class="token-mark">${escapeHtml(code(asset).slice(0, 1))}</span>${escapeHtml(code(asset))}<span class="chev" aria-hidden="true">▾</span></span>`;
+    // Show the token icon only when a real image exists; otherwise just the symbol, like the Swap picker.
+    return `<span class="token-pill">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}<span class="chev" aria-hidden="true">▾</span></span>`;
   }
 
   function amountCard(label: string, name: string, asset: Asset, balance: number | null, extra = '', selectName?: string, choices?: Asset[]): string {
@@ -1845,7 +1846,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const swapForm = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
       if (swapForm) paintSwapQuote(swapForm);
     }
-    if (tab === 'account') hydrateAssetIcons(body);
+    if (tab === 'account' || tab === 'trade') hydrateAssetIcons(body);
     parkPnl(tab === 'account' && acctTab === 'pnl' ? body.querySelector<HTMLElement>('#acct-pnl-slot') : null);
   }
 
@@ -2721,13 +2722,40 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
 
   /* ---------------- events ---------------- */
 
-  function openHeldInTrade(key: string): void {
+  /** Pair id for a held token: token vs the ledger's native coin; the native coin itself opens the ledger's default pair. */
+  function heldPairId(key: string): string {
     const asset = assetFromKey(key);
     const quote = NATIVE[ledger] === 'XAH' ? 'XAH' : 'XRP';
     const raw = asset.issuer
       ? `gt:${ledger}:${asset.currency}.${asset.issuer}_${quote}`
       : DEFAULT_PAIRS[ledger]?.id;
-    const id = raw ? (lookupDexPair(raw)?.id ?? raw) : '';
+    return raw ? (lookupDexPair(raw)?.id ?? raw) : '';
+  }
+
+  function openHeldPair(key: string): void {
+    const id = heldPairId(key);
+    if (id) document.dispatchEvent(new CustomEvent('opencharts:open-pair', { detail: id }));
+  }
+
+  /** Bring the chart on screen: the Chart tab in the xApp; on a phone the chart view (closing the list sheet); on desktop scroll to it. */
+  function showHeldChart(): void {
+    if (xappActive()) {
+      document.querySelector<HTMLButtonElement>('[data-xapp-panel="chart"]')?.click();
+      return;
+    }
+    const app = document.querySelector<HTMLElement>('#app');
+    if (app?.classList.contains('phone-panel')) {
+      // The full-screen list sheet covers the chart on a phone; close it so the chart is visible.
+      app.classList.remove('phone-panel');
+      window.dispatchEvent(new Event('opencharts-resize'));
+    }
+    const chart = document.querySelector<HTMLElement>('.chart-column');
+    chart?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function openHeldInTrade(key: string): void {
+    const id = heldPairId(key);
     document.querySelector<HTMLButtonElement>('[data-xapp-panel="trade"]')?.click();
     if (id) document.dispatchEvent(new CustomEvent('opencharts:open-pair', { detail: id }));
   }
@@ -2780,20 +2808,31 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       void navigator.clipboard?.writeText(copyAddr.dataset.copyAddr);
       return;
     }
-    if (el.closest('[data-hold-swap]')) {
-      tab = 'swap';
+    const swapBtn = el.closest<HTMLElement>('[data-hold-swap]');
+    if (swapBtn) {
+      // Open Trade for the token on this card (token/XRP, or token/XAH on Xahau),
+      // the same way tapping the card or picking it from the token list does.
+      const key = swapBtn.dataset.holdSwap;
+      if (xappActive() && key) {
+        openHeldInTrade(key);
+        return;
+      }
+      if (key) openHeldPair(key);
+      tab = 'trade';
       rememberDexTab(tab);
+      invalidatePreview();
       render();
+      void loadBook();
+      void refreshAccount();
       return;
     }
     const chartBtn = el.closest<HTMLElement>('[data-hold-chart]');
     if (chartBtn?.dataset.holdChart) {
       const key = chartBtn.dataset.holdChart;
-      const asset = assetFromKey(key);
-      if (asset.issuer) {
-        const id = `gt:${ledger}:${asset.currency}.${asset.issuer}_${NATIVE[ledger] === 'XAH' ? 'XAH' : 'XRP'}`;
-        document.dispatchEvent(new CustomEvent('opencharts:open-pair', { detail: lookupDexPair(id)?.id ?? id }));
-      }
+      // Switch to this token's pair (token/XRP, or token/XAH on Xahau; the native coin opens the
+      // ledger's default pair, e.g. XRP/RLUSD) and show the chart straight away.
+      openHeldPair(key);
+      showHeldChart();
       return;
     }
     const held = el.closest<HTMLElement>('.hold-card');

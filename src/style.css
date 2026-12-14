@@ -4752,6 +4752,24 @@ html[data-mode="dex"] .sym-source {
   align-items: center;
 }
 
+/* Issuer address: theme text colour, not the browser's default link blue. */
+.dex-issuer a {
+  color: var(--text);
+  text-decoration: underline dotted;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
+}
+
+.dex-issuer a:visited {
+  color: var(--text);
+}
+
+.dex-issuer a:hover,
+.dex-issuer a:focus-visible {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+
 .dex-badge {
   display: inline-block;
   padding: 0 6px;
@@ -7558,8 +7576,8 @@ textarea,
 .pnl-card { padding: 4px 0 8px; }
 .pnl-k { margin: 0; color: #94a3b8; font-size: 13px; }
 .pnl-total { margin: 4px 0 10px; font-size: 28px; font-weight: 800; }
-.pnl-total.up, .pnl-split .up, .pnl-token .up { color: #22c55e; }
-.pnl-total.down, .pnl-split .down, .pnl-token .down { color: #ef4444; }
+.pnl-total.up, .pnl-split .up, .pnl-token .up { color: #2dd4bf; }
+.pnl-total.down, .pnl-split .down, .pnl-token .down { color: #ff6b6e; }
 .pnl-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pnl-split span, .pnl-count { color: #94a3b8; font-size: 12px; }
 .pnl-split strong { display: block; font-size: 16px; }
@@ -9189,4 +9207,51 @@ html.xapp[data-xapp-tab="trade"] [data-dex-tab="account"] {
   font-size: 12px;
   cursor: pointer;
   padding: 4px 6px;
+}
+
+/* Trade picker: no letter-avatar fallback; the icon shows only when a real image loaded. */
+.token-pill .asset-icon:not(.has-img) {
+  display: none;
+}
+
+/* Activity → PnL: positive profit values use the active bottom-nav colour; labels keep the normal text colour. Losses stay red. */
+.acct-worth.up[data-acct-stat="realized"],
+.acct-worth.up[data-acct-stat="unrealized"],
+.acct-worth.up[data-acct-stat="potential"] {
+  color: var(--text);
+}
+
+.acct-worth.up[data-acct-stat="realized"] strong,
+.acct-worth.up[data-acct-stat="unrealized"] strong,
+.acct-worth.up[data-acct-stat="potential"] strong {
+  color: #2dd4bf;
+}
+
+/* Activity → PnL: negative profit values in the app's soft coral (#ff6b6e, the delete-control red), which reads well on the dark panels and sits well next to the teal. */
+.acct-worth.down[data-acct-stat="realized"] strong,
+.acct-worth.down[data-acct-stat="unrealized"] strong,
+.acct-worth.down[data-acct-stat="potential"] strong {
+  color: #ff6b6e;
+}
+
+/* Activity → Tokens cards (variant A): the profit/loss block and its two buttons use lime for profit and soft coral for loss; the Wartość value stays teal. */
+:root {
+  --hold-profit: #a3e635;
+  --hold-loss: #ff6b6e;
+}
+
+.hold-side.up {
+  color: var(--hold-profit);
+}
+
+.hold-side.down {
+  color: var(--hold-loss);
+}
+
+.hold-side.up .hold-actions button {
+  color: var(--hold-profit);
+}
+
+.hold-side.down .hold-actions button {
+  color: var(--hold-loss);
 }
