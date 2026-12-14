@@ -27,7 +27,7 @@ First chart paint uses a local candle cache and a short ledger sample on phones.
 | 10 | Spec-gap 1 Share Flex Card | done | Best and Worst each draw a PNG with the Swapwick logo and open an X intent with the same numbers. |
 | 11 | Spec-gap 2 Order Book limit orders | done | A book price fills a limit form on the book tab. Placing it signs one limit offer. |
 | 12 | Spec-gap 3 Anti-scam confirm | done | Already on main from the RWA work. Swap stays disabled until “I understand the risk” when the ticker looks like a known stock and the issuer is not the verified RWA. Do not redo. |
-| 13 | Spec-gap 4 Quick Swap summary lines | done | Preview shows Rate, Price impact %, fee as percent + token + USD (green 0% Free on limits), and network fee as ~0.000012 XRP. |
+| 13 | Spec-gap 4 Quick Swap summary lines | done | Preview shows Rate, Price impact %, fee as percent + token + USD (green 0% Free on limits), and the note that the network fee is shown in Xaman (no fixed amount). |
 | 14 | Spec-gap 5 xApp fee above confirm | done | The same fee line sits directly above the confirm button inside the xApp. |
 | 15 | Spec-gap 6 Header chrome | done | Badge `XRPL • Xahau • RWA Terminal`, `/` opens pair search, and the header dot is green while the ledger node is answering. |
 | 16 | Spec-gap 7 AGPL footer and GitHub | done | Footer and settings already link AGPL-3.0 and `github.com/sellthenews/opencharts`. Do not redo. |
