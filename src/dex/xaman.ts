@@ -811,15 +811,12 @@ interface XappSignTiming {
    * 90 s; the extra seconds let a last-moment event arrive. Back gesture sends no event, so it ends here.
    */
   timeoutMs: number;
-  /** After SIGNED without a txid: extra reads of the stored payload for the txid (the event is only a trigger). */
-  txidRetries: number;
-  txidRetryMs: number;
 }
 
-const XAPP_SIGN_TIMING: XappSignTiming = { timeoutMs: 95_000, txidRetries: 2, txidRetryMs: 1_500 };
+const XAPP_SIGN_TIMING: XappSignTiming = { timeoutMs: 95_000 };
 
 export interface XappSignHooks {
-  /** Called once, the moment Xaman reports the payload as signed (before the txid is known). */
+  /** Called once, the moment Xaman reports the payload as signed. */
   onSigned?: () => void;
 }
 
@@ -852,7 +849,6 @@ async function openXappSign(
   let settled = false;
   let sawSigned = false;
   let notified = false;
-  let resolving = false;
   let finishRef: (result: SignResult) => void = () => undefined;
   const notifySigned = () => {
     if (notified) return;
@@ -862,26 +858,6 @@ async function openXappSign(
     } catch {
       /* a UI hook must never break the sign flow */
     }
-  };
-  // Xaman's docs: the xApp 'payload' event is only a trigger ({ reason: SIGNED | DECLINED, uuid }),
-  // it carries no txid and no result. After SIGNED, read the stored payload for the txid: once, then
-  // at most txidRetries more times (the txid can lag the event by a moment). This is not polling:
-  // it stops at the first txid and never runs while the sheet is open.
-  const resolveSigned = async (): Promise<void> => {
-    if (resolving) return;
-    resolving = true;
-    for (let attempt = 0; attempt <= timing.txidRetries; attempt++) {
-      const record = await Promise.race([Promise.resolve(payload.get(uuid)).catch(() => null), sleep(4_000)]);
-      if (settled) return;
-      const txid = textField((record as PayloadRecord | null)?.response?.txid);
-      if (txid) {
-        finishRef({ signed: true, txid });
-        return;
-      }
-      if (attempt < timing.txidRetries) await sleep(timing.txidRetryMs);
-      if (settled) return;
-    }
-    finishRef({ signed: true });
   };
   const outcome = new Promise<SignResult>((resolve) => {
     const finish = (result: SignResult) => {
@@ -916,10 +892,10 @@ async function openXappSign(
         return;
       }
       if (!signedEvent) return;
+      // Xaman says "signed" the moment its sheet closes. That is the answer: nothing is read or looked up afterwards.
       notifySigned();
       const txid = textField(data.txid) || textField((data.payload as { response?: { txid?: unknown } } | undefined)?.response?.txid);
-      if (txid) finish({ signed: true, txid });
-      else void resolveSigned();
+      finish({ signed: true, txid: txid || undefined });
     };
     // Cancel only when the user leaves before the sheet closes. Closing the sheet
     // after a signature must not cancel: Xaman then shows the expired payload page.
@@ -950,12 +926,6 @@ async function openXappSign(
 
   // No event at all within the timeout (this is also where the back gesture ends). One last read:
   // Xaman refuses to cancel a signed payload, so a lost SIGNED event must not become "nothing signed".
-  if (sawSigned) {
-    const rest = await Promise.race([outcome, sleep(8_000)]);
-    const result = rest ?? { signed: true };
-    finishRef(result);
-    return result;
-  }
   const record = (await Promise.race([Promise.resolve(payload.get(uuid)).catch(() => null), sleep(3_000)])) as PayloadRecord | null;
   if (record?.meta?.signed === true) {
     notifySigned();

@@ -8,7 +8,6 @@ const g = globalThis as unknown as { window?: unknown };
 if (!g.window) g.window = globalThis;
 
 const { openXappSignForTest, XAPP_SIGN_TIMING_FOR_TEST } = await import('../src/dex/xaman.ts');
-const { verdictOf, verifyTxResult } = await import('../src/dex/sign-verify.ts');
 
 type Fn = (...args: unknown[]) => void;
 const TX = { TransactionType: 'OfferCreate', Account: 'rJJKbp9fXL9AR4kZwVzHLNkUCvY7D1kjCa', TakerGets: '1000000', TakerPays: '1000000' };
@@ -57,15 +56,9 @@ function fakeSdk(opts: {
   return { sdk, calls, sdkListeners, xappListeners };
 }
 
-const FAST = { timeoutMs: 1_500, txidRetries: 2, txidRetryMs: 80 };
+const FAST = { timeoutMs: 1_500 };
 const OPEN = { meta: { signed: false, resolved: false, cancelled: false, expired: false } };
 const SIGNED = (txid?: string) => ({ meta: { signed: true, resolved: true }, response: txid ? { txid } : {} });
-
-test('defaults: wait 95 s for an event (the request is valid for 90 s), at most 2 extra txid reads', () => {
-  assert.equal(XAPP_SIGN_TIMING_FOR_TEST.timeoutMs, 95_000);
-  assert.equal(XAPP_SIGN_TIMING_FOR_TEST.txidRetries, 2);
-  assert.ok(XAPP_SIGN_TIMING_FOR_TEST.txidRetryMs >= 1_000 && XAPP_SIGN_TIMING_FOR_TEST.txidRetryMs <= 2_000);
-});
 
 test('DECLINED is "rejected" at once, without asking Xaman, and nothing claims "signed"', async () => {
   const started = Date.now();
@@ -90,61 +83,11 @@ test('a DECLINED for another payload is ignored', async () => {
   assert.deepEqual(res, { signed: true, txid: 'AB', engineResult: 'tesSUCCESS' });
 });
 
-test('SIGNED without a result: the hook fires at once, the txid comes from ONE read of the payload', async () => {
-  const started = Date.now();
-  let hookAt = -1;
-  const f = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'SIGNED' }), record: () => SIGNED('EF01') });
-  const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', {}, { onSigned: () => (hookAt = Date.now() - started) });
-  assert.deepEqual(res, { signed: true, txid: 'EF01' });
-  assert.ok(hookAt >= 0 && hookAt < 300, 'pending note right away: ' + hookAt);
-  assert.ok(Date.now() - started < 1_000, 'resolved well under 1 s');
-  assert.equal(f.calls.get, 1);
-  assert.equal(f.calls.cancel, 0);
-});
-
 test('SIGNED with the txid in the event needs no read at all', async () => {
   const f = fakeSdk({ onOpen: (emit) => emit.sdk({ uuid: 'u-1', signed: true, txid: 'AA11' }) });
   const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', FAST);
   assert.deepEqual(res, { signed: true, txid: 'AA11' });
   assert.equal(f.calls.get, 0);
-});
-
-test('txid not there yet: one short retry finds it; reads never exceed 1 + retries', async () => {
-  const f = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'SIGNED' }), record: (n) => (n < 2 ? SIGNED() : SIGNED('BB22')) });
-  const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', FAST);
-  assert.deepEqual(res, { signed: true, txid: 'BB22' });
-  assert.equal(f.calls.get, 2);
-});
-
-test('txid never arrives: signed without txid after 3 reads in total, not later', async () => {
-  const started = Date.now();
-  const f = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'SIGNED' }), record: () => SIGNED() });
-  const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', FAST);
-  assert.deepEqual(res, { signed: true });
-  assert.equal(f.calls.get, 3);
-  assert.ok(Date.now() - started < 1_000);
-});
-
-test('the real defaults: SIGNED without txid is final within ~3 s', async () => {
-  const started = Date.now();
-  const f = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'SIGNED' }), record: () => SIGNED() });
-  const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '');
-  assert.deepEqual(res, { signed: true });
-  assert.ok(Date.now() - started < 3_600, 'took ' + (Date.now() - started));
-});
-
-test('SIGNED then a failed ledger result: pending <= 1 s, final <= 3 s, red verdict', async () => {
-  const started = Date.now();
-  let pendingAt = 0;
-  const f = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'SIGNED' }), record: () => SIGNED('CC33') });
-  const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', {}, { onSigned: () => (pendingAt = Date.now() - started) });
-  assert.ok(pendingAt < 1_000);
-  // The ledger lookup the panel runs next: first answer not validated yet, then tecUNFUNDED_OFFER.
-  let n = 0;
-  const engine = await verifyTxResult(res.txid, async () => (++n < 2 ? null : { result: 'tecUNFUNDED_OFFER', validated: true }), { everyMs: 50 });
-  assert.equal(engine, 'tecUNFUNDED_OFFER');
-  assert.equal(verdictOf(engine), 'failed');
-  assert.ok(Date.now() - started < 3_000);
 });
 
 test('no polling: nothing is read from Xaman while the sheet is open, only one last read at the timeout', async () => {
@@ -208,34 +151,45 @@ test('xapp.off() throwing is also harmless on DECLINED', async () => {
   assert.deepEqual({ signed: res.signed, reason: res.reason }, { signed: false, reason: 'rejected' });
 });
 
-test('verdictOf: tesSUCCESS green, any other validated code red, nothing read stays neutral', () => {
-  assert.equal(verdictOf('tesSUCCESS'), 'success');
-  assert.equal(verdictOf('tecUNFUNDED_OFFER'), 'failed');
-  assert.equal(verdictOf('tefPAST_SEQ'), 'failed');
-  assert.equal(verdictOf(null), 'unknown');
-  assert.equal(verdictOf(undefined), 'unknown');
+test('defaults: wait 95 s for an event (the request is valid for 90 s); no txid retries exist any more', () => {
+  assert.deepEqual(XAPP_SIGN_TIMING_FOR_TEST, { timeoutMs: 95_000 });
 });
 
-test('verifyTxResult: no txid or no answer within the deadline is null (neutral), never a throw', async () => {
-  assert.equal(await verifyTxResult(undefined, async () => ({ result: 'tesSUCCESS', validated: true })), null);
-  let clock = 0;
-  let calls = 0;
-  const out = await verifyTxResult(
-    'AB',
-    async () => {
-      calls += 1;
-      throw new Error('tooBusy');
+test('SIGNED is final at once: the hook fires, nothing is read from Xaman, nothing is cancelled, no ledger lookup', async () => {
+  const started = Date.now();
+  let hook = 0;
+  const f = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'SIGNED' }), record: () => SIGNED('EF01') });
+  const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', {}, { onSigned: () => hook++ });
+  assert.equal(res.signed, true);
+  assert.equal(res.txid, undefined);
+  assert.ok(Date.now() - started < 300, 'resolved at once: ' + (Date.now() - started));
+  assert.equal(f.calls.get, 0, 'payload.get is not called after SIGNED');
+  assert.equal(f.calls.cancel, 0);
+  assert.equal(hook, 1);
+  assert.equal(f.sdkListeners.size + f.xappListeners.size, 0, 'listeners are removed');
+});
+
+test('SIGNED reported by both the SDK websocket and the xApp sheet counts once', async () => {
+  let hook = 0;
+  const f = fakeSdk({
+    onOpen: (emit) => {
+      emit.sdk({ uuid: 'u-1', signed: true });
+      emit.xapp({ uuid: 'u-1', reason: 'SIGNED' });
     },
-    { deadlineMs: 20_000, everyMs: 1_200, now: () => clock, sleep: async (ms) => void (clock += ms) },
-  );
-  assert.equal(out, null);
-  assert.ok(calls >= 10 && calls <= 20, 'bounded retries: ' + calls);
-  assert.ok(clock <= 20_000);
+  });
+  const res = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', FAST, { onSigned: () => hook++ });
+  assert.equal(res.signed, true);
+  assert.equal(hook, 1);
+  assert.equal(f.calls.get, 0);
 });
 
-test('verifyTxResult ignores a result that is not validated yet', async () => {
-  let n = 0;
-  const out = await verifyTxResult('AB', async () => (++n < 3 ? { result: 'tesSUCCESS', validated: false } : { result: 'tesSUCCESS', validated: true }), { everyMs: 10 });
-  assert.equal(out, 'tesSUCCESS');
-  assert.equal(n, 3);
+test('a second sign right after SIGNED or DECLINED starts clean (no listener or state left behind)', async () => {
+  const f = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'SIGNED' }) });
+  const a = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', FAST);
+  const b = await openXappSignForTest(f.sdk as never, 'xrpl', TX as never, '', FAST);
+  assert.equal(a.signed && b.signed, true);
+  const g = fakeSdk({ onOpen: (emit) => emit.xapp({ uuid: 'u-1', reason: 'DECLINED' }) });
+  const c = await openXappSignForTest(g.sdk as never, 'xrpl', TX as never, '', FAST);
+  assert.equal(c.reason, 'rejected');
+  assert.equal(g.sdkListeners.size + g.xappListeners.size, 0);
 });
