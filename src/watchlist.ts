@@ -11,7 +11,8 @@ import { assetIconHtml, hydrateAssetIcons } from './asset-icon';
 import { displayPairName, formatPairLabel } from './sources';
 import { CURATED_XAHAU_PAIRS, CURATED_XRPL_PAIRS, XAHAU_DEFAULT_PAIR, XRPL_DEFAULT_PAIR, encodeXrplCurrency, type DexPairRef } from './sources/ledger-tokens';
 import { pinNativeFirst } from './dex/native-first';
-import { rememberDexPair } from './sources/dex';
+import { lookupDexPair, rememberDexPair } from './sources/dex';
+import { STARS_CHANGED_EVENT, loadStarredPairs, starredPairRef, toggleStarredPair } from './stars';
 import { loadDexNetworkId } from './sources/dex-networks';
 import { fetchAccount, readHoldingsCache } from './dex/account';
 import { loadXrplTokenPairs, xrplVolumeGroupSize } from './dex/xrpl-tokens';
@@ -38,50 +39,7 @@ function xrplPair(base: string, issuer: string): string {
 }
 
 export const WATCH_STORAGE_KEY = 'opencharts:watchlists';
-const STAR_KEY = 'opencharts:starred-pairs';
-
-function watchlistPairIds(): string[] {
-  try {
-    const raw = localStorage.getItem(WATCH_STORAGE_KEY);
-    if (!raw) return [];
-    const state = JSON.parse(raw) as { lists?: { items?: { pairId?: string }[]; sections?: { items?: { pairId?: string }[] }[] }[] };
-    const ids: string[] = [];
-    for (const list of state.lists ?? []) {
-      for (const item of list.items ?? []) if (item.pairId) ids.push(item.pairId);
-      for (const section of list.sections ?? []) for (const item of section.items ?? []) if (item.pairId) ids.push(item.pairId);
-    }
-    return [...new Set(ids)];
-  } catch {
-    return [];
-  }
-}
-
-export function loadStarredPairs(): string[] {
-  try {
-    const raw = localStorage.getItem(STAR_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as unknown;
-      if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string');
-    }
-  } catch {
-    /* migrate below */
-  }
-  const migrated = watchlistPairIds();
-  try {
-    localStorage.setItem(STAR_KEY, JSON.stringify(migrated));
-  } catch {
-    /* private mode */
-  }
-  return migrated;
-}
-
-function saveStarredPairs(ids: string[]): void {
-  try {
-    localStorage.setItem(STAR_KEY, JSON.stringify(ids));
-  } catch {
-    /* private mode */
-  }
-}
+export { loadStarredPairs } from './stars';
 export const TICKER_INTERVAL_MS = 60_000;
 
 export interface WatchItem {
@@ -251,6 +209,10 @@ export class WatchlistPanel {
       this.heldLedger = '';
       this.render();
       if (this.heldAccount) void this.syncHeldTokens(this.heldAccount, true);
+    });
+    document.addEventListener(STARS_CHANGED_EVENT, () => {
+      this.stars = loadStarredPairs();
+      this.render();
     });
     document.addEventListener('opencharts:list-mode', (ev) => {
       const mode = (ev as CustomEvent<string>).detail;
@@ -691,9 +653,16 @@ export class WatchlistPanel {
   }
 
   private toggleStar(id: string): void {
-    this.stars = this.stars.includes(id) ? this.stars.filter((star) => star !== id) : [id, ...this.stars];
-    saveStarredPairs(this.stars);
-    this.render();
+    // The change event reloads this.stars and repaints the list.
+    toggleStarredPair(id, lookupDexPair(id));
+  }
+
+  /** A starred pair that is not in the loaded list (starred from search, or outside the wallet). */
+  private offListStar(id: string, networkId: string): DexPairRef | undefined {
+    const ref = starredPairRef(id) ?? lookupDexPair(id);
+    if (!ref || ref.networkId !== networkId) return undefined;
+    rememberDexPair(ref);
+    return ref;
   }
 
   private onClick(ev: Event): void {
@@ -703,6 +672,14 @@ export class WatchlistPanel {
       ev.preventDefault();
       ev.stopPropagation();
       this.toggleStar(star.dataset.star);
+      return;
+    }
+    const modeTab = el.closest<HTMLButtonElement>('[data-list-mode]');
+    if (modeTab?.dataset.listMode === 'all' || modeTab?.dataset.listMode === 'stars') {
+      if (this.listMode !== modeTab.dataset.listMode) {
+        this.listMode = modeTab.dataset.listMode;
+        this.render();
+      }
       return;
     }
     const market = el.closest<HTMLButtonElement>('[data-market-tab]');
@@ -809,13 +786,22 @@ export class WatchlistPanel {
     const list = this.activeList();
     const directory = this.xrplDirectoryRows();
     this.notifyKrakenPairs();
-    this.root.innerHTML = `<div class="watch-body">${directory || `<p class="watch-empty">${t('dex.loading')}</p>`}</div>`;
+    this.root.innerHTML = `${this.listModeTabsHtml()}<div class="watch-body">${directory || `<p class="watch-empty">${t('dex.loading')}</p>`}</div>`;
     hydrateAssetIcons(this.root);
     this.paintAssetStrip(list);
     this.paintPhoneAssets(list);
     this.bindDirectoryScroll();
     requestAnimationFrame(() => this.measureDirectoryRow());
     void this.refreshDirectoryQuotes();
+  }
+
+  /** Desktop: All | ★ Favourites above the token list. Phones and the xApp use the bottom nav. */
+  private listModeTabsHtml(): string {
+    const tab = (mode: 'all' | 'stars', label: string): string => {
+      const on = this.listMode === mode;
+      return `<button type="button" class="watch-mode-tab${on ? ' is-on' : ''}" role="tab" aria-selected="${on ? 'true' : 'false'}" data-list-mode="${mode}">${escapeHtml(label)}</button>`;
+    };
+    return `<div class="watch-mode-tabs" role="tablist" aria-label="${escapeHtml(t('nav.tokens'))}">${tab('all', t('watch.tabAll'))}${tab('stars', `★ ${t('nav.stars')}`)}</div>`;
   }
 
   private ensureXrplDirectory(): void {
@@ -889,20 +875,25 @@ export class WatchlistPanel {
   }
 
   private directoryEntries(): Array<{ label: string } | { pair: DexPairRef }> {
-    const pairs = this.listMode === 'stars'
-      ? this.listPairs().filter((pair) => this.stars.includes(pair.id))
-      : this.listPairs();
-    if (!pairs.length) return this.listMode === 'stars' ? [{ label: t('watch.starred') }] : [];
-    const byId = new Map(pairs.map((pair) => [pair.id, pair]));
-    const starred = this.stars.map((id) => byId.get(id)).filter((pair): pair is DexPairRef => pair != null);
+    const networkId = loadDexNetworkId();
+    const listed = this.listPairs();
+    const byId = new Map(listed.map((pair) => [pair.id, pair]));
+    const starred = this.stars
+      .map((id) => byId.get(id) ?? this.offListStar(id, networkId))
+      .filter((pair): pair is DexPairRef => pair != null);
+    if (this.listMode === 'stars') {
+      if (!starred.length) return [{ label: t('watch.starredEmpty') }];
+      return [{ label: t('watch.starred') }, ...starred.map((pair) => ({ pair }))];
+    }
+    if (!listed.length && !starred.length) return [];
     const starredIds = new Set(starred.map((pair) => pair.id));
-    const rest = pairs.filter((pair) => !starredIds.has(pair.id));
+    const rest = listed.filter((pair) => !starredIds.has(pair.id));
     const entries: Array<{ label: string } | { pair: DexPairRef }> = [];
     if (starred.length) {
       entries.push({ label: t('watch.starred') });
       for (const pair of starred) entries.push({ pair });
     }
-    if (loadDexNetworkId() === 'xahau' || (this.heldPairs && this.listMode !== 'stars')) {
+    if (loadDexNetworkId() === 'xahau' || this.heldPairs) {
       for (const pair of rest) entries.push({ pair });
       return entries;
     }

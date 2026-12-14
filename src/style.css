@@ -895,6 +895,46 @@ button.interval.is-active:hover,
     "star icon ex chg";
 }
 
+.watch-mode-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.watch-mode-tab {
+  flex: 1 1 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.watch-mode-tab:hover {
+  color: var(--text);
+  background: var(--btn-hover);
+}
+
+.watch-mode-tab.is-on {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--btn-hover);
+}
+
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  .watch-mode-tabs {
+    display: none;
+  }
+}
+
+html.xapp .watch-mode-tabs {
+  display: none;
+}
+
 .watch-star {
   grid-area: star;
   align-self: center;
@@ -2023,6 +2063,31 @@ html.xapp #pair-btn.pair-search {
   color: var(--muted);
   font-size: 11px;
   text-transform: lowercase;
+}
+
+/* Star in symbol search rows (DEX). Same colours as the token list star. */
+.sym-star {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sym-star:hover {
+  background: var(--btn-hover);
+  color: var(--text);
+}
+
+.sym-star.is-on {
+  color: #f5c542;
 }
 
 .sym-type[data-type="dex"] {

@@ -667,6 +667,8 @@ export const messages: Record<string, string> = {
     'watch.starred': 'Starred',
     'watch.star': 'Star',
     'watch.unstar': 'Unstar',
+    'watch.tabAll': 'All',
+    'watch.starredEmpty': 'No favourites yet. Tap ☆ next to a token to add it.',
     'watch.title': 'Watchlist',
     'watch.topVolume': 'Top 20 by 24h volume',
     'watch.byAmm': 'By AMM pool size',

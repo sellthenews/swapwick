@@ -21,6 +21,7 @@ import { exchangeMeta, listingMeta } from './sources/exchange-meta';
 import { lookupDexPair } from './sources/dex';
 import { pairIdentityKey } from './sources/ledger-tokens';
 import { pairVerificationBadge } from './dex/token-verification';
+import { isStarredPair, toggleStarredPair } from './stars';
 import { isKeptMarket } from './state-version';
 
 
@@ -364,7 +365,16 @@ export function initSymbolSearch(opts: {
           ${sectorHtml}
           <span class="sym-type" data-type="${type.key}">${escapeHtml(type.label)}</span>
           <span class="sym-ex"><span class="sym-ex-name">${escapeHtml(ex.name)}</span><span class="ex-badge" data-ex="${ex.key}" aria-hidden="true">${escapeHtml(ex.badge)}</span></span>
+          ${starHtml(item)}
         </button>`;
+  }
+
+  /** Star for DEX rows. A span, not a button: the row itself is a button. */
+  function starHtml(item: SymbolInfo): string {
+    if (item.sourceId !== 'dex') return '';
+    const on = isStarredPair(item.id);
+    const label = on ? t('watch.unstar') : t('watch.star');
+    return `<span class="sym-star${on ? ' is-on' : ''}" role="button" tabindex="-1" data-sym-star="${escapeHtml(item.id)}" aria-pressed="${on ? 'true' : 'false'}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${on ? '★' : '☆'}</span>`;
   }
 
   function dexVerifyMark(item: SymbolInfo): string {
@@ -487,6 +497,21 @@ export function initSymbolSearch(opts: {
 
   opts.results.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement;
+    // Starring must not open the row.
+    const star = target.closest<HTMLElement>('[data-sym-star]');
+    if (star?.dataset.symStar) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const id = star.dataset.symStar;
+      const on = toggleStarredPair(id, lookupDexPair(id));
+      const label = on ? t('watch.unstar') : t('watch.star');
+      star.classList.toggle('is-on', on);
+      star.textContent = on ? '★' : '☆';
+      star.setAttribute('aria-pressed', on ? 'true' : 'false');
+      star.setAttribute('aria-label', label);
+      star.title = label;
+      return;
+    }
     if (target.closest('[data-sym-clear-recent]')) {
       writeRecent([]);
       renderResults();

@@ -658,6 +658,8 @@ export const messages: Record<string, string> = {
     'watch.starred': 'Oznaczone',
     'watch.star': 'Gwiazdka',
     'watch.unstar': 'Usuń gwiazdkę',
+    'watch.tabAll': 'Wszystkie',
+    'watch.starredEmpty': 'Brak ulubionych. Stuknij ☆ przy tokenie, aby go dodać.',
     'watch.title': 'Lista obserwowanych',
     'watch.topVolume': 'Top 20 wolumen 24h',
     'watch.byAmm': 'Według puli AMM',
