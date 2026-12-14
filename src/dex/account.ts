@@ -33,11 +33,18 @@ export function spendableNative(native: number, reserve: number): number {
 }
 
 /**
+ * Native kept free above the reserve for the network fee. Xaman sets the real fee when the
+ * user signs and may raise it when the ledger is busy, so one minimum fee (12 drops) is not
+ * enough headroom. 2,000 drops = 0.002 XRP.
+ */
+export const NATIVE_FEE_BUFFER_DROPS = 2_000;
+
+/**
  * Most of an asset a form may spend.
- * Native: balance minus the base and owner reserve, minus one network fee.
+ * Native: balance minus the base and owner reserve, minus the fee buffer.
  * Token: the trust-line balance.
  */
-export function maxSpendable(input: { native: number; reserve: number } | { token: number }, feeDrops = 12): number {
+export function maxSpendable(input: { native: number; reserve: number } | { token: number }, feeDrops = NATIVE_FEE_BUFFER_DROPS): number {
   if ('token' in input) return Number.isFinite(input.token) ? Math.max(0, input.token) : 0;
   const freeDrops = Math.floor((spendableNative(input.native, input.reserve) + 1e-12) * 1_000_000);
   const fee = Number.isFinite(feeDrops) ? Math.max(0, Math.floor(feeDrops)) : 0;
@@ -66,6 +73,20 @@ export function nativeOutXrp(tx: { Fee?: unknown; TakerGets?: unknown; TakerPays
     drops += dropsOf(tx.Amount);
   }
   return drops > 0 ? drops / 1_000_000 : 0;
+}
+
+/**
+ * Native a transaction needs free above the reserve: what it sends, plus the larger of its
+ * own Fee and the fee buffer. A Max amount (free minus the buffer) needs exactly what is free.
+ */
+export function nativeNeedXrp(
+  tx: { Fee?: unknown; TakerGets?: unknown; TakerPays?: unknown; Amount?: unknown; SendMax?: unknown; TransactionType?: unknown },
+  bufferDrops = NATIVE_FEE_BUFFER_DROPS,
+): number {
+  const fee = Math.floor(dropsOf(tx.Fee));
+  const out = Math.round(nativeOutXrp(tx) * 1_000_000);
+  const sent = Math.max(0, out - fee);
+  return (sent + Math.max(fee, Math.max(0, Math.floor(bufferDrops)))) / 1_000_000;
 }
 
 export interface OpenOffer {

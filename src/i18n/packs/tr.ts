@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 export const messages: Record<string, string> = {
+    'dex.feeInXaman': 'Xaman\'da gösterilir',
     'nav.chart': 'Grafik',
     'nav.tokens': 'Tokenlar',
     'nav.stars': 'Favoriler',
@@ -50,6 +51,9 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'Havuza yatır',
     'xapp.withdraw': 'Havuzdan çek',
     'xapp.cancelOffer': 'Açık emri iptal et',
+    'dex.signCancelBuy': 'İmzalayacaksınız: emir iptali, {total} {counter} karşılığında {amount} {token} al.',
+    'dex.signCancelSell': 'İmzalayacaksınız: emir iptali, {total} {counter} karşılığında {amount} {token} sat.',
+    'dex.signCancelSeq': 'İmzalayacaksınız: emir iptali #{n}.',
     'xapp.notReady': 'Xaman ile imzalama henüz açık değil. Grafikler ve fiyatlar duruyor. İmzalama açılana kadar hiçbir şey imzalanmaz.',
     'toolbar.exchange': 'Borsa',
     'toolbar.pair': 'Çift',

@@ -21,7 +21,7 @@ import {
 import { messages as pl } from '../src/i18n/packs/pl.ts';
 import { depthCurve, estimateFill, levelsFromOffers, spread } from '../src/dex/book.ts';
 import { lookalikeWarning } from '../src/dex/issuers.ts';
-import { HISTORY_PAGE, maxSpendable, mergeHistoryPages, nativeOutXrp, spendableNative, type HistoryRow } from '../src/dex/account.ts';
+import { HISTORY_PAGE, NATIVE_FEE_BUFFER_DROPS, maxSpendable, mergeHistoryPages, nativeNeedXrp, nativeOutXrp, spendableNative, type HistoryRow } from '../src/dex/account.ts';
 import { NETWORK_FEE_DROPS } from '../src/dex/swap-exec.ts';
 
 const ACC = 'rJJKbp9fXL9AR4kZwVzHLNkUCvY7D1kjCa';
@@ -141,9 +141,9 @@ test('history pages stay at 20 and a scrolled page does not repeat a hash', () =
 });
 
 test('a sell cannot spend more native than the reserve and fee leave free', () => {
-  // rfA7… at ledger 108912538: 9.069673 XRP, reserve 1 + 0.2×36, fee 12 drops.
+  // rfA7… at ledger 108912538: 9.069673 XRP, reserve 1 + 0.2×36, fee buffer 2,000 drops.
   const max = maxSpendable({ native: 9.069673, reserve: 8.2 });
-  assert.equal(max, 0.869661);
+  assert.equal(max, 0.867673);
   const sell = buildOffer({
     ledger: 'xrpl',
     account: ACC,
@@ -156,7 +156,7 @@ test('a sell cannot spend more native than the reserve and fee leave free', () =
   });
   assert.equal(nativeOutXrp(sell), 1);
   assert.ok(nativeOutXrp(sell) > max);
-  assert.ok(Math.abs(max * 0.77645768 - 0.675358) < 0.001);
+  assert.ok(Math.abs(max * 0.77645768 - 0.673714) < 0.001);
   const buy = buildOffer({
     ledger: 'xrpl',
     account: ACC,
@@ -238,4 +238,39 @@ test('a trade signs one offer and the pre-sign line names only the 12-drop netwo
     assert.match(pl[key] ?? '', /opłata sieci/);
     assert.equal((pl[key] ?? '').includes('Swapwick'), false);
   }
+});
+
+test('Max keeps the fee buffer free above the reserve', () => {
+  assert.equal(NATIVE_FEE_BUFFER_DROPS, 2_000);
+  // Exactly reserve: nothing to spend.
+  assert.equal(maxSpendable({ native: 10, reserve: 10 }), 0);
+  // Below reserve: nothing, never negative.
+  assert.equal(maxSpendable({ native: 9.5, reserve: 10 }), 0);
+  // Reserve + 12 drops (one minimum fee): the old Max would leave 0, the buffer also leaves 0.
+  assert.equal(maxSpendable({ native: 10.000012, reserve: 10 }), 0);
+  // Reserve + buffer exactly: 0.
+  assert.equal(maxSpendable({ native: 10.002, reserve: 10 }), 0);
+  // One drop over reserve + buffer: one drop.
+  assert.equal(maxSpendable({ native: 10.002001, reserve: 10 }), 0.000001);
+  // Ordinary balance.
+  assert.equal(maxSpendable({ native: 25.5, reserve: 1.2 }), 24.298);
+  // An explicit fee still works (older callers).
+  assert.equal(maxSpendable({ native: 9.069673, reserve: 8.2 }, 12), 0.869661);
+});
+
+test('a Max sell needs exactly what is free; one drop more is blocked', () => {
+  const native = 12.345678;
+  const reserve = 1.4;
+  const free = spendableNative(native, reserve);
+  const max = maxSpendable({ native, reserve });
+  const drops = Math.round(max * 1_000_000);
+  const sell = { TransactionType: 'OfferCreate', Fee: '12', TakerGets: String(drops), TakerPays: { currency: 'USD', issuer: ACC, value: '1' } };
+  assert.ok(free + 1e-9 >= nativeNeedXrp(sell));
+  const over = { ...sell, TakerGets: String(drops + 1) };
+  assert.ok(free + 1e-9 < nativeNeedXrp(over));
+  // A token buy sends no native but still needs the fee buffer.
+  const buy = { TransactionType: 'OfferCreate', Fee: '12', TakerGets: { currency: 'USD', issuer: ACC, value: '1' }, TakerPays: '1000000' };
+  assert.equal(nativeNeedXrp(buy), 0.002);
+  // A fee above the buffer counts in full.
+  assert.equal(nativeNeedXrp({ TransactionType: 'Payment', Fee: '5000', Amount: '1000000' }), 1.005);
 });

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 export const messages: Record<string, string> = {
+    'dex.feeInXaman': 'hiển thị trong Xaman',
     'nav.chart': 'Biểu đồ',
     'nav.tokens': 'Token',
     'nav.stars': 'Yêu thích',
@@ -50,6 +51,9 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'Nạp vào pool',
     'xapp.withdraw': 'Rút khỏi pool',
     'xapp.cancelOffer': 'Hủy lệnh đang mở',
+    'dex.signCancelBuy': 'Bạn sẽ ký: hủy lệnh, mua {amount} {token} bằng {total} {counter}.',
+    'dex.signCancelSell': 'Bạn sẽ ký: hủy lệnh, bán {amount} {token} lấy {total} {counter}.',
+    'dex.signCancelSeq': 'Bạn sẽ ký: hủy lệnh #{n}.',
     'xapp.notReady': 'Ký bằng Xaman chưa được bật. Biểu đồ và giá vẫn mở. Chưa có gì được ký cho đến khi bật ký.',
     'toolbar.exchange': 'Sàn giao dịch',
     'toolbar.pair': 'Cặp',

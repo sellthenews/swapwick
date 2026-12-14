@@ -57,8 +57,6 @@ export function swapPreviewLines(lines: {
   rate: string;
   priceImpactPct: number;
   slippagePct: number;
-  networkFee: string;
-  total: string;
 }): string[] {
   return [
     `Pair: ${lines.pair}`,
@@ -66,8 +64,6 @@ export function swapPreviewLines(lines: {
     `Rate: ${lines.rate}`,
     `Price impact: ${lines.priceImpactPct.toFixed(2)}%`,
     `Slippage: ${lines.slippagePct}%`,
-    `Network fee: ${lines.networkFee}`,
-    `Total: ${lines.total}`,
   ];
 }
 

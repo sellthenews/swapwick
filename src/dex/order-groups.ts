@@ -301,3 +301,17 @@ export function mergeHoldings(lines: readonly HoldingQty[], escrow: readonly Hol
   for (const lot of escrow) add(lot.currency, lot.issuer, lot.qty);
   return [...map.values()].filter((row) => row.qty > 1e-12);
 }
+
+/**
+ * What a resting offer does, in the words of its card: a buy receives amount of token
+ * and pays total of counter; a sell gives amount of token for total of counter.
+ */
+export function cancelOfferSummary(
+  offer: OrderOffer,
+  priceOf: (currency: string, issuer: string) => number | null,
+  native = 'XRP',
+): { side: 'buy' | 'sell'; amount: number; token: string; total: number; counter: string } | null {
+  const order = priceOrder(offer, priceOf, native);
+  if (!order) return null;
+  return { side: order.side, amount: order.amount, token: order.token, total: order.counterTotal, counter: order.counter };
+}

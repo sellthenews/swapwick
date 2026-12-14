@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 export const messages: Record<string, string> = {
+    'dex.feeInXaman': 'Xamanに表示',
     'nav.chart': 'チャート',
     'nav.tokens': 'トークン',
     'nav.stars': 'お気に入り',
@@ -50,6 +51,9 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'プールに入金',
     'xapp.withdraw': 'プールから出金',
     'xapp.cancelOffer': '未約定の注文を取消',
+    'dex.signCancelBuy': '署名内容: 注文の取消、{amount} {token} を {total} {counter} で購入。',
+    'dex.signCancelSell': '署名内容: 注文の取消、{amount} {token} を {total} {counter} で売却。',
+    'dex.signCancelSeq': '署名内容: 注文の取消 #{n}。',
     'xapp.notReady': 'Xaman での署名はまだ有効ではありません。チャートと価格は表示されます。有効にするまで何も署名されません。',
     'toolbar.exchange': '取引所',
     'toolbar.pair': '通貨ペア',

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 export const messages: Record<string, string> = {
+    'dex.feeInXaman': 'exibida no Xaman',
     'nav.chart': 'Gráfico',
     'nav.tokens': 'Tokens',
     'nav.stars': 'Favoritos',
@@ -50,6 +51,9 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'Depositar no pool',
     'xapp.withdraw': 'Sacar do pool',
     'xapp.cancelOffer': 'Cancelar oferta aberta',
+    'dex.signCancelBuy': 'Você vai assinar: cancelar ordem, comprar {amount} {token} por {total} {counter}.',
+    'dex.signCancelSell': 'Você vai assinar: cancelar ordem, vender {amount} {token} por {total} {counter}.',
+    'dex.signCancelSeq': 'Você vai assinar: cancelar ordem #{n}.',
     'xapp.notReady': 'A assinatura com a Xaman ainda não está ativa. Gráficos e cotações continuam abertos. Nada é assinado até a assinatura ser ligada.',
     'toolbar.exchange': 'Corretora',
     'toolbar.pair': 'Par',

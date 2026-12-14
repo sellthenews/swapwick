@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 export const messages: Record<string, string> = {
+    'dex.feeInXaman': '在 Xaman 中显示',
     'nav.chart': '图表',
     'nav.tokens': '代币',
     'nav.stars': '收藏',
@@ -50,6 +51,9 @@ export const messages: Record<string, string> = {
     'xapp.deposit': '存入资金池',
     'xapp.withdraw': '从资金池取出',
     'xapp.cancelOffer': '取消未成交挂单',
+    'dex.signCancelBuy': '您将签名：取消订单，买入 {amount} {token}，支付 {total} {counter}。',
+    'dex.signCancelSell': '您将签名：取消订单，卖出 {amount} {token}，换取 {total} {counter}。',
+    'dex.signCancelSeq': '您将签名：取消订单 #{n}。',
     'xapp.notReady': 'Xaman 签名尚未开启。图表和报价仍可查看。开启前不会签署任何内容。',
     'toolbar.exchange': '交易所',
     'toolbar.pair': '交易对',

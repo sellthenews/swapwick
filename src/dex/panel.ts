@@ -16,7 +16,7 @@ import { snapshotOrderBook } from './market-snapshot';
 import { fetchServerPrices, serverPriceKey } from './server-prices';
 import { priceDecimals } from '../ohlc-legend';
 import { afterCandleLoad } from '../sources/candle-priority';
-import { fetchAccount, fetchHistory, fetchOpenOffers, HISTORY_PAGE, maxSpendable, mergeHistoryPages, nativeOutXrp, readHoldingsCache, spendableNative, writeHoldingsCache, type AccountSnapshot, type HistoryRow, type OpenOffer } from './account';
+import { fetchAccount, fetchHistory, fetchOpenOffers, HISTORY_PAGE, maxSpendable, mergeHistoryPages, nativeNeedXrp, readHoldingsCache, spendableNative, writeHoldingsCache, type AccountSnapshot, type HistoryRow, type OpenOffer } from './account';
 import { engineReason } from './result';
 import { verdictOf, verifyTxResult } from './sign-verify';
 import {
@@ -40,9 +40,9 @@ import { cancelPendingXamanSign, connectXaman, currentXappLedger, disconnectXama
 import { signWithWallet, walletSession } from './wallets';
 import { xappActive } from './xapp';
 import { formatAmountInput, parseAmount } from './amount';
-import { NETWORK_FEE_DROPS, priceImpactPct, protectivePrice, swapOffer, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
+import { priceImpactPct, protectivePrice, swapOffer, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
 import { clearWatchedAddresses } from './account-scope';
-import { formatDistancePct, groupOrders, type OrderGroup, type OrderOffer, type PricedOrder } from './order-groups';
+import { cancelOfferSummary, formatDistancePct, groupOrders, type OrderGroup, type OrderOffer, type PricedOrder } from './order-groups';
 import { computePnl, limitSellProfit, parseWalletTx, unrealizedFromHoldings, xrpPerTokenFromOffers, bookTouchFromOffers, markFromTouch, WIDE_SPREAD, type CostLot, type LimitSell, type ParsedWalletTx, type PnlReport } from './wallet-pnl';
 import { ensureWalletPnl, latestPnlReport, onPnlReport } from './wallet-ui';
 import { xahauTokenInfo } from './xahau-pairs';
@@ -739,7 +739,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const missing = missingTrust(preview.watch);
       if (missing) return t('dex.noTrust', { code: code(missing) });
       const free = spendableNative(account.native, account.reserve);
-      if (free + 1e-9 < nativeOutXrp(preview.tx)) return t('dex.lowReserve', { code: NATIVE[ledger] });
+      if (free + 1e-9 < nativeNeedXrp(preview.tx)) return t('dex.lowReserve', { code: NATIVE[ledger] });
     }
     if (!xappActive()) {
       const s = xamanState();
@@ -757,13 +757,17 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return `<div class="dex-note" role="status">${signNote}</div>`;
   }
 
+  function isCancelPreview(): boolean {
+    return preview?.tx.TransactionType === 'OfferCancel';
+  }
+
   function previewHtml(): string {
     if (!preview) return signNote ? `<p class="dex-note" role="status">${signNote}</p>` : '';
     if (preview.orderType === 'limit' || preview.orderType === 'market') return bareReview();
     const s = xamanState();
     const blocked = preview.tx.TransactionType === 'Payment' && swapRiskBlocked();
     const trust = preview.trust && (!account || !hasLine(preview.trust)) ? preview.trust : null;
-    const reserveNeed = nativeOutXrp(trust ? { TransactionType: 'TrustSet', Fee: '12' } : preview.tx) + ((trust || preview.tx.TransactionType === 'TrustSet') && account?.exists ? account.reserveInc : 0);
+    const reserveNeed = nativeNeedXrp(trust ? { TransactionType: 'TrustSet', Fee: '12' } : preview.tx) + ((trust || preview.tx.TransactionType === 'TrustSet') && account?.exists ? account.reserveInc : 0);
     const reserveBlocked = Boolean(account?.exists && spendableNative(account.native, account.reserve) + 1e-9 < reserveNeed);
     const signLabel = !s.configured ? t('dex.xamanNotReady') : !s.account ? (xappActive() ? t('dex.sign') : t('dex.connectFirst')) : t('dex.sign');
     const reserveN = account?.reserveInc && account.reserveInc > 0 ? account.reserveInc : 0.2;
@@ -771,14 +775,12 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       ? `<p class="dex-note">${escapeHtml(t('dex.lineReserve', { n: fmt(reserveN), code: NATIVE[ledger] }))}</p>
       <button type="button" class="dex-sign" data-trust-sign ${signing || !(s.configured && s.account && !reserveBlocked) ? 'disabled' : ''}>${escapeHtml(t('dex.addLine', { code: code(trust) }))}</button>`
       : `<button type="button" class="dex-sign" data-dex-sign ${signing || !(s.configured && s.account && !blocked && !reserveBlocked) ? 'disabled' : ''}>${escapeHtml(signLabel)}</button>`;
-    const feeLine = preview.signLine ? `<div class="trade-sum">${signRow(preview.signLine)}</div>` : '';
     return `<div class="dex-preview" role="region" aria-label="${escapeHtml(t('dex.preview'))}">
       <h3>${escapeHtml(t('dex.preview'))}</h3>
-      <ul>${preview.summary.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
-      ${account?.exists ? `<p class="dex-note">Base reserve ${fmt(account.reserveBase)} ${escapeHtml(NATIVE[ledger])} + owner reserve ${fmt(account.reserveInc)} × ${account.ownerCount}. Spendable ${fmt(spendableNative(account.native, account.reserve))} ${escapeHtml(NATIVE[ledger])}.</p>` : ''}
+      ${isCancelPreview() ? `<p class="dex-note" data-cancel-sentence>${escapeHtml(preview.summary[0] ?? '')}</p>` : `<ul>${preview.summary.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`}
+      ${account?.exists && !isCancelPreview() ? `<p class="dex-note">Base reserve ${fmt(account.reserveBase)} ${escapeHtml(NATIVE[ledger])} + owner reserve ${fmt(account.reserveInc)} × ${account.ownerCount}. Spendable ${fmt(spendableNative(account.native, account.reserve))} ${escapeHtml(NATIVE[ledger])}.</p>` : ''}
       ${preview.warn.map((w) => `<p class="dex-warn">${escapeHtml(w)}</p>`).join('')}
       <details><summary>JSON</summary><pre>${escapeHtml(JSON.stringify(preview.tx, null, 2))}</pre></details>
-      ${feeLine}
       ${action}
       ${signNote ? `<p class="dex-note">${signNote}</p>` : ''}
     </div>`;
@@ -954,34 +956,18 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (quoteEl) {
       quoteEl.textContent = unit != null ? `Book price: ${fmt(unit, 8)} ${code(quote)} / ${code(base)}` : book ? 'Book price: —' : 'Book price: loading';
     }
-    const net = t('dex.feeByXaman', { code: NATIVE[ledger] });
-    const total = pay > 0 ? `${fmt(pay)} ${code(from)} + ${net}` : `— + ${net}`;
-    let ahead = '';
-    if (unit != null && unit > 0 && pay > 0 && (payingQuote || payingBase)) {
-      const offerSide: 'buy' | 'sell' = payingBase ? 'sell' : 'buy';
-      const size = payingBase ? pay : pay / unit;
-      try {
-        const worst = protectivePrice(offerSide, unit, slipFraction(form), 'market');
-        const receive = payingBase ? size * worst : size;
-        const spend = payingBase ? size : size * worst;
-        if (size > 0 && receive > 0) {
-          ahead = signRow(t('dex.signSwap', {
-            pay: shownQty(spend),
-            from: code(from),
-            receive: shownQty(receive),
-            to: code(to),
-            fee: networkFeeShown(),
-            native: NATIVE[ledger],
-          }));
-        }
-      } catch {
-        ahead = '';
-      }
+    // Rate and price impact only. Xaman shows the network fee in its own sign sheet.
+    const line = (label: string, value: string) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+    const rows: string[] = [];
+    if (unit != null && unit > 0) {
+      rows.push(line(t('dex.rate'), `1 ${code(base)} = ${fmt(unit, 8)} ${code(quote)}`));
+      const size = pay > 0 && (payingQuote || payingBase) ? (payingBase ? pay : pay / unit) : 0;
+      const fill = size > 0 && book ? estimateFill(book, payingBase ? 'sell' : 'buy', size) : null;
+      const impact = fill?.avgPrice && fill.avgPrice > 0 ? priceImpactPct(unit, fill.avgPrice) : 0;
+      rows.push(line(t('dex.impact'), `${impact.toFixed(2)}%`));
     }
     const feesEl = form.querySelector<HTMLElement>('[data-dex-fees]');
-    if (feesEl) {
-      feesEl.innerHTML = `<dt>${escapeHtml(t('dex.networkFee'))}</dt><dd>${escapeHtml(net)}</dd><dt>${escapeHtml(t('dex.total'))}</dt><dd>${escapeHtml(total)}</dd>${ahead}`;
-    }
+    if (feesEl) feesEl.innerHTML = rows.join('');
     const button = form.querySelector<HTMLButtonElement>('[data-dex-swap]');
     if (button) button.disabled = swapRiskBlocked(form);
     const sign = body.querySelector<HTMLButtonElement>('[data-dex-sign]');
@@ -1275,6 +1261,24 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function receiveHtml(order: PricedOrder): string {
     const f = orderFields(order);
     return `<div class="ord-get"><span>${escapeHtml(t('acct.youGet'))}</span><b>${escapeHtml(f.receive)}</b></div>`;
+  }
+
+  /** One sentence for the OfferCancel preview, with the amounts as the offer card shows them. */
+  function cancelPreviewSentence(seq: number): string {
+    const offer = liveOffers.find((o) => o.seq === seq);
+    const summary = offer
+      ? cancelOfferSummary(asOrder(offer), (currency, issuer) => {
+          const px = priceOf(currency, issuer);
+          return typeof px === 'number' ? px : null;
+        }, NATIVE[ledger])
+      : null;
+    if (!summary) return t('dex.signCancelSeq', { n: String(seq) });
+    return t(summary.side === 'buy' ? 'dex.signCancelBuy' : 'dex.signCancelSell', {
+      amount: fmt(summary.amount),
+      token: summary.token,
+      total: fmt(summary.total),
+      counter: summary.counter,
+    });
   }
 
   function cancelBtn(seq: number): string {
@@ -1858,53 +1862,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return side === 'buy' ? { amountEl: recvEl, totalEl: payEl, priceEl } : { amountEl: payEl, totalEl: recvEl, priceEl };
   }
 
-  /** One row, same style as the other trade lines. This replaces the limit summary. */
-  function shownQty(n: number): string {
-    const text = formatAmountInput(n, 8);
-    return getLang() === 'pl' ? text.replace('.', ',') : text;
-  }
 
-  /** 12 drops. Swapwick adds no fee payment, so this is the only fee on the line. */
-  function networkFeeShown(): string {
-    const text = (NETWORK_FEE_DROPS / 1_000_000).toFixed(6);
-    return getLang() === 'pl' ? text.replace('.', ',') : text;
-  }
 
-  function signRow(sentence: string): string {
-    const cut = sentence.lastIndexOf(' · ');
-    const left = cut >= 0 ? sentence.slice(0, cut) : sentence;
-    const right = cut >= 0 ? sentence.slice(cut + 3) : '';
-    return `<div data-sign-line><span>${escapeHtml(left)}</span><strong>${escapeHtml(right)}</strong></div>`;
-  }
 
-  function limitSignSentence(amount: number, price: number): string {
-    return t(side === 'buy' ? 'dex.signLimitBuy' : 'dex.signLimitSell', {
-      amount: shownQty(amount),
-      token: code(base),
-      price: shownQty(price),
-      quote: code(quote),
-      fee: networkFeeShown(),
-      native: NATIVE[ledger],
-    });
-  }
 
-  function marketSignSentence(form: HTMLFormElement, size: number, touch: number): string {
-    let worst = touch;
-    try {
-      worst = protectivePrice(side, touch, slipFraction(form), 'market');
-    } catch {
-      return '';
-    }
-    if (!(size > 0) || !(worst > 0)) return '';
-    return t(side === 'buy' ? 'dex.signMarketBuy' : 'dex.signMarketSell', {
-      amount: shownQty(size),
-      token: code(base),
-      bound: shownQty(size * worst),
-      quote: code(quote),
-      fee: networkFeeShown(),
-      native: NATIVE[ledger],
-    });
-  }
 
   function paintLimitLine(form: HTMLFormElement, amount: number, total: number, price: number): void {
     const sum = form.querySelector<HTMLElement>('[data-trade-sum]');
@@ -1913,7 +1874,22 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       sum.replaceChildren();
       return;
     }
-    sum.innerHTML = signRow(limitSignSentence(amount, price));
+    // The "what will be signed" sentence, as before, without the network-fee part (Xaman shows the fee).
+    const qty = (n: number) => {
+      const text = formatAmountInput(n, 8);
+      return getLang() === 'pl' ? text.replace('.', ',') : text;
+    };
+    const sentence = t(side === 'buy' ? 'dex.signLimitBuy' : 'dex.signLimitSell', {
+      amount: qty(amount),
+      token: code(base),
+      price: qty(price),
+      quote: code(quote),
+      fee: '',
+      native: NATIVE[ledger],
+    });
+    const cut = sentence.lastIndexOf(' · ');
+    const text = cut >= 0 ? sentence.slice(0, cut) : sentence;
+    sum.innerHTML = `<div data-sign-line><span>${escapeHtml(text)}</span></div>`;
   }
 
   /**
@@ -1992,10 +1968,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const line = (label: string, value: string) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
       if (price && price > 0) rows.push(line(t('dex.rate'), `1 ${code(base)} = ${fmt(price, 8)} ${code(quote)}`));
       if (market && market > 0 && price && price > 0) rows.push(line(t('dex.impact'), `${priceImpactPct(market, price).toFixed(2)}%`));
-      if (size > 0 && price && price > 0) {
-        const sentence = marketSignSentence(form, size, price);
-        if (sentence) rows.push(signRow(sentence));
-      }
       sum.innerHTML = rows.join('');
     }
     if (!(size > 0) || !out) return;
@@ -2036,7 +2008,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const needsLine = tx.TransactionType !== 'TrustSet' && /OfferCreate|Payment|AMMDeposit|AMMWithdraw/.test(tx.TransactionType);
     const watch = trustTokens ?? [base, quote];
     const trust = needsLine ? missingTrust(watch) : null;
-    if (ledger === 'xahau') summary.push(t('dex.netXahau'));
+    if (ledger === 'xahau' && tx.TransactionType !== 'OfferCancel') summary.push(t('dex.netXahau'));
     preview = { tx, summary, warn, orderType, trust, watch, signLine };
     signNote = '';
     render();
@@ -2114,7 +2086,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         [
           `${verb} ${fmt(size)} ${code(base)} limit`,
           `${t('dex.price')}: ${fmt(bookPick.price, 8)} ${code(quote)}`,
-          t('dex.feeByXaman', { code: NATIVE[ledger] }),
           t('xapp.oneSign'),
         ],
         [],
@@ -2213,8 +2184,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
             quoteSize: legs.total,
             type: 'limit',
           });
-          const sentence = limitSignSentence(legs.amount, used);
-          setPreview(tx, [sentence, t('dex.limitNote'), t('xapp.oneSign')], [], 'limit');
+          const verb = side === 'buy' ? t('dex.buy') : t('dex.sell');
+          setPreview(
+            tx,
+            [`${verb} ${fmt(legs.amount)} ${code(base)} ${t('dex.limit').toLowerCase()}`, `${t('dex.price')}: ${fmt(used, 8)} ${code(quote)}`, t('dex.limitNote'), t('xapp.oneSign')],
+            [],
+            'limit',
+          );
           return true;
         } catch (err) {
           signNote = escapeHtml(err instanceof Error ? err.message : String(err));
@@ -2331,8 +2307,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         const impact = priceImpactPct(unit, fill?.avgPrice && fill.avgPrice > 0 ? fill.avgPrice : unit);
         const expected = unit;
         const tx = swapOffer({ ledger, account: addr, side: offerSide, base, quote, size, price, type: swapOrder });
-        const payText = `${fmt(pay > 0 ? pay : size * (offerSide === 'buy' ? price : 1))} ${code(fromNow)}`;
-        const netLabel = t('dex.feeByXaman', { code: NATIVE[ledger] });
         setPreview(
           tx,
           swapPreviewLines({
@@ -2341,8 +2315,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
             rate: `${fmt(expected, 8)} ${code(quote)}`,
             priceImpactPct: impact,
             slippagePct: Math.round(slip * 1000) / 10,
-            networkFee: netLabel,
-            total: `${payText} + ${netLabel}`,
           }).concat(t('xapp.oneSign')),
           [],
           swapOrder,
@@ -2382,15 +2354,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         ],
         [],
         'amm',
-        undefined,
-        t('dex.signAmmDeposit', {
-          a: shownQty(a),
-          base: code(base),
-          b: shownQty(b),
-          quote: code(quote),
-          fee: networkFeeShown(),
-          native: NATIVE[ledger],
-        }),
       );
     } catch (err) {
       signNote = escapeHtml(err instanceof Error ? err.message : String(err));
@@ -2416,10 +2379,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const tx = all
       ? buildAmmWithdraw(addr, base, quote, { all: true })
       : buildAmmWithdraw(addr, base, quote, { lpTokens: lp, lpCurrency: amm.lpCurrency, lpIssuer: amm.lpIssuer });
-    const signLine = all
-      ? t('dex.signAmmWithdrawAll', { fee: networkFeeShown(), native: NATIVE[ledger] })
-      : t('dex.signAmmWithdraw', { detail: `${shownQty(lp)} LP`, fee: networkFeeShown(), native: NATIVE[ledger] });
-    setPreview(tx, [all ? t('dex.withdrawAll') : `${t('dex.withdraw')}: ${fmt(lp)} LP`, t('xapp.oneSign')], [], 'other', undefined, signLine);
+    setPreview(tx, [all ? t('dex.withdrawAll') : `${t('dex.withdraw')}: ${fmt(lp)} LP`, t('xapp.oneSign')]);
   }
 
   function txLink(hash: string): string {
@@ -2553,7 +2513,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const tx = single;
       if (account?.exists) {
         const extra = tx.TransactionType === 'TrustSet' ? account.reserveInc : 0;
-        const need = nativeOutXrp(tx) + extra;
+        const need = nativeNeedXrp(tx) + extra;
         const free = spendableNative(account.native, account.reserve);
         if (free + 1e-9 < need) {
           signNote = escapeHtml(t('dex.lowReserve', { code: NATIVE[ledger] }));
@@ -3029,7 +2989,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (cancel) {
       const addr = requireAccount();
       if (addr) {
-        setPreview(buildCancel(ledger, addr, Number(cancel.dataset.cancel)), [t('dex.signCancel', { n: cancel.dataset.cancel ?? '', fee: networkFeeShown(), native: NATIVE[ledger] }), t('xapp.oneSign')]);
+        setPreview(buildCancel(ledger, addr, Number(cancel.dataset.cancel)), [cancelPreviewSentence(Number(cancel.dataset.cancel))]);
         // The review card sits under the whole order list. Bring it on screen, or the tap looks dead.
         const pin = signGen;
         const nudge = (): void => {

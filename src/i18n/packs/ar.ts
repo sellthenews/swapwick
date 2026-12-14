@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 export const messages: Record<string, string> = {
+    'dex.feeInXaman': 'تظهر في Xaman',
     'nav.chart': 'الرسم',
     'nav.tokens': 'الرموز',
     'nav.stars': 'المفضلة',
@@ -50,6 +51,9 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'أودع في المجمع',
     'xapp.withdraw': 'اسحب من المجمع',
     'xapp.cancelOffer': 'ألغِ العرض المفتوح',
+    'dex.signCancelBuy': 'ستوقّع: إلغاء الأمر، شراء {amount} {token} مقابل {total} {counter}.',
+    'dex.signCancelSell': 'ستوقّع: إلغاء الأمر، بيع {amount} {token} مقابل {total} {counter}.',
+    'dex.signCancelSeq': 'ستوقّع: إلغاء الأمر #{n}.',
     'xapp.notReady': 'التوقيع عبر Xaman غير مفعّل بعد. الرسوم البيانية والأسعار تبقى متاحة. لن يُوقَّع شيء حتى يُفعَّل التوقيع.',
     'toolbar.exchange': 'المنصة',
     'toolbar.pair': 'الزوج',

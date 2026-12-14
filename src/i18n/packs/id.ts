@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 export const messages: Record<string, string> = {
+    'dex.feeInXaman': 'ditampilkan di Xaman',
     'nav.chart': 'Grafik',
     'nav.tokens': 'Token',
     'nav.stars': 'Favorit',
@@ -50,6 +51,9 @@ export const messages: Record<string, string> = {
     'xapp.deposit': 'Setor ke pool',
     'xapp.withdraw': 'Tarik dari pool',
     'xapp.cancelOffer': 'Batalkan order terbuka',
+    'dex.signCancelBuy': 'Anda akan menandatangani: batalkan order, beli {amount} {token} seharga {total} {counter}.',
+    'dex.signCancelSell': 'Anda akan menandatangani: batalkan order, jual {amount} {token} untuk {total} {counter}.',
+    'dex.signCancelSeq': 'Anda akan menandatangani: batalkan order #{n}.',
     'xapp.notReady': 'Penandatanganan Xaman belum aktif. Grafik dan harga tetap terbuka. Tidak ada yang ditandatangani sampai fitur ini diaktifkan.',
     'toolbar.exchange': 'Bursa',
     'toolbar.pair': 'Pair',
