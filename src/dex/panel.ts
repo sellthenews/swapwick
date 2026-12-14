@@ -18,6 +18,7 @@ import { priceDecimals } from '../ohlc-legend';
 import { afterCandleLoad } from '../sources/candle-priority';
 import { fetchAccount, fetchHistory, fetchOpenOffers, HISTORY_PAGE, maxSpendable, mergeHistoryPages, nativeOutXrp, readHoldingsCache, spendableNative, writeHoldingsCache, type AccountSnapshot, type HistoryRow, type OpenOffer } from './account';
 import { engineReason } from './result';
+import { verdictOf, verifyTxResult } from './sign-verify';
 import {
   NATIVE,
   amount as ledgerAmount,
@@ -2426,20 +2427,14 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(short(hash))}</a>`;
   }
 
+  /** The validated result of a signed transaction, read from the ledger by txid (up to ~20 s). */
   async function confirmedResult(hash: string): Promise<string | null> {
     const net = getDexNetwork(ledger);
     if (!net) return null;
-    for (let i = 0; i < 5; i++) {
-      try {
-        const body = await ledgerRpc<{ meta?: { TransactionResult?: string }; validated?: boolean }>(net, 'tx', { transaction: hash, binary: false });
-        const result = body.meta?.TransactionResult;
-        if (result && body.validated !== false) return result;
-      } catch {
-        /* not in a validated ledger yet */
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, 700));
-    }
-    return null;
+    return verifyTxResult(hash, async (txid) => {
+      const body = await ledgerRpc<{ meta?: { TransactionResult?: string }; validated?: boolean }>(net, 'tx', { transaction: txid, binary: false });
+      return { result: body.meta?.TransactionResult ?? null, validated: body.validated };
+    });
   }
 
   async function signTrustLine(): Promise<void> {
@@ -2466,20 +2461,31 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         }
       }
       if (gen !== signGen) return;
-      const res = await signWithWallet(ledger, tx);
+      const res = await signWithWallet(ledger, tx, undefined, {
+        onSigned: () => {
+          if (gen !== signGen) return;
+          signNote = escapeHtml(t('xapp.signedChecking'));
+          render();
+        },
+      });
       if (gen !== signGen) return;
       if (!res.signed) {
         signNote = escapeHtml(t('dex.rejected'));
         return;
       }
-      const engine = res.engineResult ?? (res.txid ? await confirmedResult(res.txid) : null);
+      signNote = escapeHtml(t('xapp.signedChecking'));
+      render();
+      const engine = (res.txid ? await confirmedResult(res.txid) : null) ?? res.engineResult ?? null;
       if (gen !== signGen || !preview) return;
-      if (engine === 'tesSUCCESS') {
+      const verdict = verdictOf(engine);
+      if (verdict === 'success') {
         await loadAccount();
         if (preview) preview.trust = null;
         signNote = '';
-      } else {
+      } else if (verdict === 'failed') {
         signNote = escapeHtml(engineReason(engine));
+      } else {
+        signNote = escapeHtml(t('xapp.signedUnknown'));
       }
     } catch (err) {
       if (gen !== signGen) return;
@@ -2522,6 +2528,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const pending = preview;
     const net = getDexNetwork(ledger);
     let attempted = false;
+    let refreshedAtSign = false;
     const show = (): void => {
       render();
       if (pending.tx.TransactionType === 'TrustSet') revealPreview();
@@ -2566,7 +2573,18 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       let res: Awaited<ReturnType<typeof signWithWallet>>;
       try {
         attempted = true;
-        res = await signWithWallet(ledger, tx);
+        res = await signWithWallet(ledger, tx, undefined, {
+          // Xaman says "signed": say so at once (neutral, no result claimed yet) and refresh balances and offers.
+          onSigned: () => {
+            if (gen !== signGen) return;
+            signNote = pendingSignNote();
+            show();
+            if (!refreshedAtSign) {
+              refreshedAtSign = true;
+              refreshAfterTx();
+            }
+          },
+        });
       } catch (err) {
         const detail = err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : err;
         console.error('Xaman error', detail);
@@ -2575,16 +2593,25 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (gen !== signGen) return;
       if (!res.signed) {
         const why = res.reason === 'network' ? t('xapp.networkMismatch') : res.reason === 'timeout' ? t('xapp.expired') : res.reason === 'unconfirmed' ? t('xapp.unconfirmed') : t('xapp.rejected');
-        signNote = escapeHtml(why);
+        // Red for a clear "not sent". Amber only when Xaman never told us what happened.
+        signNote = `<div class="dex-result ${res.reason === 'unconfirmed' ? 'is-wait' : 'is-down'}" role="status"><p>${escapeHtml(why)}</p></div>`;
         show();
         return;
       }
-      const engine = res.engineResult ?? (res.txid ? await confirmedResult(res.txid) : null);
+      // Signed. Show the neutral "checking" note if the hook did not already, then verify on the ledger by txid.
+      signNote = pendingSignNote();
+      show();
+      const engine = (res.txid ? await confirmedResult(res.txid) : null) ?? res.engineResult ?? null;
       if (gen !== signGen) return;
-      const ok = !engine || engine === 'tesSUCCESS';
-      const note = ok
-        ? `<div class="dex-result is-up"><p>${escapeHtml(engine === 'tesSUCCESS' ? engineReason(engine) : t('xapp.signed'))}</p>${res.txid ? `<p>${txLink(res.txid)}</p>` : ''}</div>`
-        : `<div class="dex-result is-down"><p>${escapeHtml(engineReason(engine))}</p>${res.txid ? `<p>${txLink(res.txid)}</p>` : ''}</div>`;
+      const link = res.txid ? `<p>${txLink(res.txid)}</p>` : '';
+      const verdict = verdictOf(engine);
+      // Green only for tesSUCCESS, red only for a validated failure. When the result cannot be read, stay neutral.
+      const note =
+        verdict === 'success'
+          ? `<div class="dex-result is-up" role="status"><p><strong>${escapeHtml(t('xapp.done'))}</strong> ${escapeHtml(engineReason(engine))}</p>${link}</div>`
+          : verdict === 'failed'
+            ? `<div class="dex-result is-down" role="status"><p><strong>${escapeHtml(engine ?? '')}</strong> ${escapeHtml(engineReason(engine))}</p>${link}</div>`
+            : `<div class="dex-result" role="status" data-sign-unknown><p>${escapeHtml(t('xapp.signedUnknown'))}</p>${link}</div>`;
       signNote = note;
       preview = null;
     } catch (err) {
@@ -2595,8 +2622,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         signing = false;
         render();
       }
-      if (attempted) refreshAfterTx();
+      if (attempted && !refreshedAtSign) refreshAfterTx();
     }
+  }
+
+  /** Neutral note while the result is checked: no colour, no success claim. */
+  function pendingSignNote(): string {
+    return `<div class="dex-result" role="status" data-sign-pending><p>${escapeHtml(t('xapp.signedChecking'))}</p></div>`;
   }
 
   /** A ledger closes every 3-5 s. One read right after the signature can still see the old balance, so read again twice. */

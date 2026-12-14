@@ -110,6 +110,9 @@ interface XummLike {
     openSignRequest(opts: { uuid: string }): Promise<unknown>;
     openBrowser(opts: { url: string }): Promise<unknown>;
     close?(payload?: unknown): Promise<unknown>;
+    /** xApp events. 'payload' fires when the sign sheet resolves: { uuid, reason: 'SIGNED' | 'DECLINED' }. */
+    on?(event: string, fn: (...args: unknown[]) => void): void;
+    off?(event: string, fn: (...args: unknown[]) => void): void;
   };
 }
 
@@ -700,6 +703,30 @@ export async function disconnectXaman(): Promise<void> {
   emit();
 }
 
+/**
+ * Remove a 'payload' listener without ever throwing. Uses off when it is a working function,
+ * otherwise removeListener (the emitter behind the xApp SDK has no off).
+ */
+function dropPayloadListener(target: unknown, fn: (...args: unknown[]) => void): void {
+  const t = target as { off?: unknown; removeListener?: unknown } | null | undefined;
+  if (!t) return;
+  if (typeof t.off === 'function') {
+    try {
+      (t.off as (event: string, fn: (...args: unknown[]) => void) => unknown).call(t, 'payload', fn);
+      return;
+    } catch {
+      /* fall through */
+    }
+  }
+  if (typeof t.removeListener === 'function') {
+    try {
+      (t.removeListener as (event: string, fn: (...args: unknown[]) => void) => unknown).call(t, 'payload', fn);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 let abortXappSign: (() => void) | null = null;
 
 /** Drop a sign request that is still open. A second tap must not create another payload. */
@@ -768,17 +795,43 @@ function forceNetworkOf(value: unknown, depth = 0): 'MAINNET' | 'XAHAU' | 'TESTN
 }
 
 /** Ask Xaman to sign. The forced network makes Xaman refuse to sign on the wrong ledger. */
-async function signViaXapp(s: XummLike, ledger: LedgerId, tx: TxJson, token = readUserToken()): Promise<SignResult> {
+async function signViaXapp(s: XummLike, ledger: LedgerId, tx: TxJson, token = readUserToken(), hooks: XappSignHooks = {}): Promise<SignResult> {
   if (!s.payload?.create || !s.xapp) throw new Error('Xaman xApp signing is not available');
   coverXappSign(true);
   try {
-    return await openXappSign(s, ledger, tx, token);
+    return await openXappSign(s, ledger, tx, token, {}, hooks);
   } finally {
     coverXappSign(false);
   }
 }
 
-async function openXappSign(s: XummLike, ledger: LedgerId, tx: TxJson, token: string): Promise<SignResult> {
+interface XappSignTiming {
+  /**
+   * How long to wait for the xApp 'payload' event before giving up. The sign request is valid for
+   * 90 s; the extra seconds let a last-moment event arrive. Back gesture sends no event, so it ends here.
+   */
+  timeoutMs: number;
+  /** After SIGNED without a txid: extra reads of the stored payload for the txid (the event is only a trigger). */
+  txidRetries: number;
+  txidRetryMs: number;
+}
+
+const XAPP_SIGN_TIMING: XappSignTiming = { timeoutMs: 95_000, txidRetries: 2, txidRetryMs: 1_500 };
+
+export interface XappSignHooks {
+  /** Called once, the moment Xaman reports the payload as signed (before the txid is known). */
+  onSigned?: () => void;
+}
+
+async function openXappSign(
+  s: XummLike,
+  ledger: LedgerId,
+  tx: TxJson,
+  token: string,
+  timingOverride: Partial<XappSignTiming> = {},
+  hooks: XappSignHooks = {},
+): Promise<SignResult> {
+  const timing = { ...XAPP_SIGN_TIMING, ...timingOverride };
   const payload = s.payload;
   const xapp = s.xapp;
   if (!payload?.create || !xapp) throw new Error('Xaman xApp signing is not available');
@@ -789,33 +842,84 @@ async function openXappSign(s: XummLike, ledger: LedgerId, tx: TxJson, token: st
   } catch (err) {
     if (token && userTokenRejected(err)) {
       forgetXamanDevice();
-      return openXappSign(s, ledger, tx, '');
+      return openXappSign(s, ledger, tx, '', timingOverride, hooks);
     }
     throw err;
   }
   const uuid = created?.uuid;
   if (!uuid) throw new Error('Xaman did not create a sign request');
+  const sleep = (ms: number) => new Promise<null>((resolve) => window.setTimeout(() => resolve(null), ms));
   let settled = false;
   let sawSigned = false;
+  let notified = false;
+  let resolving = false;
+  let finishRef: (result: SignResult) => void = () => undefined;
+  const notifySigned = () => {
+    if (notified) return;
+    notified = true;
+    try {
+      hooks.onSigned?.();
+    } catch {
+      /* a UI hook must never break the sign flow */
+    }
+  };
+  // Xaman's docs: the xApp 'payload' event is only a trigger ({ reason: SIGNED | DECLINED, uuid }),
+  // it carries no txid and no result. After SIGNED, read the stored payload for the txid: once, then
+  // at most txidRetries more times (the txid can lag the event by a moment). This is not polling:
+  // it stops at the first txid and never runs while the sheet is open.
+  const resolveSigned = async (): Promise<void> => {
+    if (resolving) return;
+    resolving = true;
+    for (let attempt = 0; attempt <= timing.txidRetries; attempt++) {
+      const record = await Promise.race([Promise.resolve(payload.get(uuid)).catch(() => null), sleep(4_000)]);
+      if (settled) return;
+      const txid = textField((record as PayloadRecord | null)?.response?.txid);
+      if (txid) {
+        finishRef({ signed: true, txid });
+        return;
+      }
+      if (attempt < timing.txidRetries) await sleep(timing.txidRetryMs);
+      if (settled) return;
+    }
+    finishRef({ signed: true });
+  };
   const outcome = new Promise<SignResult>((resolve) => {
     const finish = (result: SignResult) => {
       if (settled) return;
       settled = true;
-      s.off?.('payload', onPayload);
+      // Cleaning up must never hide the result. The bundled xApp SDK's xapp.off() calls
+      // r.off() on its emitter, which has no off (only removeListener), so it throws
+      // "r.off is not a function" on every real xApp. Try off, then removeListener, and
+      // ignore failures: a listener left behind ignores other payloads and is inert once settled.
+      dropPayloadListener(s, onPayload);
+      dropPayloadListener(xapp, onPayload);
       abortXappSign = null;
       resolve(result);
     };
+    finishRef = finish;
     const onPayload = (...args: unknown[]) => {
       const data = (args[0] ?? {}) as Record<string, unknown>;
       if (typeof data.uuid === 'string' && data.uuid !== uuid) return;
-      if (data.signed === true || data.reason === 'SIGNED') sawSigned = true;
+      const signedEvent = data.signed === true || data.reason === 'SIGNED';
+      if (signedEvent) sawSigned = true;
       keepIssuedToken(data, data.signed, data.expired);
       keepIssuedToken(data.payload, data.signed, data.expired);
-      const result = signOutcomeFromPayloadEvent(data);
-      if (!result) return;
       const seen = forceNetworkOf(data);
-      if (result.signed && seen && seen !== forced) finish({ signed: false, reason: 'network', network: seen });
-      else finish(result);
+      if (signedEvent && seen && seen !== forced) {
+        finish({ signed: false, reason: 'network', network: seen });
+        return;
+      }
+      const result = signOutcomeFromPayloadEvent(data);
+      if (result) {
+        if (result.signed) notifySigned();
+        finish(result);
+        return;
+      }
+      if (!signedEvent) return;
+      notifySigned();
+      const txid = textField(data.txid) || textField((data.payload as { response?: { txid?: unknown } } | undefined)?.response?.txid);
+      if (txid) finish({ signed: true, txid });
+      else void resolveSigned();
     };
     // Cancel only when the user leaves before the sheet closes. Closing the sheet
     // after a signature must not cancel: Xaman then shows the expired payload page.
@@ -823,43 +927,45 @@ async function openXappSign(s: XummLike, ledger: LedgerId, tx: TxJson, token: st
       if (!sawSigned) void payload.cancel?.(uuid).catch(() => undefined);
       finish({ signed: false, reason: 'rejected' });
     };
+    // Both sources, from the start: the SDK websocket and the xApp sheet event.
+    // Closing the sheet with the cross arrives as xApp reason DECLINED. The back gesture sends nothing.
     s.on('payload', onPayload);
+    xapp.on?.('payload', onPayload);
   });
-  const timeout = new Promise<'timeout'>((resolve) => {
-    window.setTimeout(() => resolve('timeout'), 90_000);
+  // xapp.openSignRequest() resolves as soon as the command is posted to the Xaman host
+  // (xumm-xapp-sdk: postMessage, then "return true"). It does NOT mean the sheet closed. Only a
+  // rejection matters here.
+  const openFailed = xapp.openSignRequest({ uuid }).then(() => new Promise<never>(() => undefined));
+  openFailed.catch(() => undefined);
+
+  // Listen only (Xaman's xApp requirements: do not poll for payload status). Nothing is read from
+  // Xaman and nothing is cancelled while the sheet may be open.
+  let timer = 0;
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = window.setTimeout(() => resolve('timeout'), timing.timeoutMs);
   });
-  // One native sheet. Its promise means the sheet closed, not that the payload expired.
-  const closed = xapp.openSignRequest({ uuid }).then(() => 'closed' as const);
-  const first = await Promise.race([
-    outcome.then((result) => ({ kind: 'done' as const, result })),
-    closed.then((kind) => ({ kind })),
-    timeout.then((kind) => ({ kind })),
-  ]);
-  if (first.kind === 'done') return first.result;
-  if (first.kind === 'timeout') {
-    if (!sawSigned) abortXappSign?.();
-    return { signed: false, reason: 'timeout' };
+  const first = await Promise.race([outcome.then((result) => ({ result })), openFailed.then(() => null), timedOut.then(() => 'timeout' as const)]);
+  window.clearTimeout(timer);
+  if (first && first !== 'timeout') return first.result;
+
+  // No event at all within the timeout (this is also where the back gesture ends). One last read:
+  // Xaman refuses to cancel a signed payload, so a lost SIGNED event must not become "nothing signed".
+  if (sawSigned) {
+    const rest = await Promise.race([outcome, sleep(8_000)]);
+    const result = rest ?? { signed: true };
+    finishRef(result);
+    return result;
   }
-  const grace = await Promise.race([
-    outcome,
-    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2_000)),
-  ]);
-  if (grace) return grace;
-  // The sheet closed and no answer came over the websocket. That is not a decline: a signed
-  // payload whose message was lost looks the same. Say so, and let the caller check the ledger.
-  if (!sawSigned) {
-    // Ask Xaman what became of this payload. If that fails too, we do not know, and say so.
-    const record = await Promise.race([
-      payload.get(uuid).catch(() => null),
-      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6_000)),
-    ]);
-    return signOutcomeFromRecord(record) ?? { signed: false, reason: 'unconfirmed' };
+  const record = (await Promise.race([Promise.resolve(payload.get(uuid)).catch(() => null), sleep(3_000)])) as PayloadRecord | null;
+  if (record?.meta?.signed === true) {
+    notifySigned();
+    const result: SignResult = { signed: true, txid: textField(record.response?.txid) || undefined };
+    finishRef(result);
+    return result;
   }
-  const rest = await Promise.race([
-    outcome,
-    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 18_000)),
-  ]);
-  return rest ?? { signed: true };
+  await Promise.race([payload.cancel?.(uuid)?.catch(() => null) ?? Promise.resolve(null), sleep(3_000)]);
+  finishRef({ signed: false, reason: 'timeout' });
+  return { signed: false, reason: 'timeout' };
 }
 
 let abortDesktopSign: (() => void) | null = null;
@@ -926,18 +1032,18 @@ function paintSignStatus(label: string, state: 'bad' | 'ok' | 'waiting' = 'waiti
 let signInflight: Promise<SignResult> | null = null;
 
 /** Ask Xaman to sign. A second call while one payload is open reuses that request. */
-export function signWithXaman(ledger: LedgerId, tx: TxJson, onOpen?: (url: string, qr: string) => void): Promise<SignResult> {
+export function signWithXaman(ledger: LedgerId, tx: TxJson, onOpen?: (url: string, qr: string) => void, hooks: XappSignHooks = {}): Promise<SignResult> {
   if (signInflight) return signInflight;
-  signInflight = signWithXamanOnce(ledger, tx, onOpen).finally(() => {
+  signInflight = signWithXamanOnce(ledger, tx, onOpen, hooks).finally(() => {
     signInflight = null;
   });
   return signInflight;
 }
 
-async function signWithXamanOnce(ledger: LedgerId, tx: TxJson, onOpen?: (url: string, qr: string) => void): Promise<SignResult> {
+async function signWithXamanOnce(ledger: LedgerId, tx: TxJson, onOpen?: (url: string, qr: string) => void, hooks: XappSignHooks = {}): Promise<SignResult> {
   const s = await ensureSdk();
   if (!s?.payload) throw new Error('Xaman is not connected');
-  if (inXapp()) return signViaXapp(s, ledger, tx);
+  if (inXapp()) return signViaXapp(s, ledger, tx, readUserToken(), hooks);
   bindSignCard();
   const summary = describeSign(tx, ledger);
   showSignCard(summary);
@@ -1027,3 +1133,6 @@ async function signWithXamanOnce(ledger: LedgerId, tx: TxJson, onOpen?: (url: st
   });
   return outcome;
 }
+
+/** Test hook for the xApp sign flow (unit/xapp-sign-flow.test.ts). */
+export { openXappSign as openXappSignForTest, XAPP_SIGN_TIMING as XAPP_SIGN_TIMING_FOR_TEST };

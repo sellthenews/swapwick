@@ -5200,6 +5200,19 @@ html:not(.xapp) .dex-tabs button[data-dex-tab="amm"] { order: 5; }
   color: var(--down);
 }
 
+.dex-result.is-up {
+  border-color: color-mix(in srgb, var(--up) 45%, var(--border));
+}
+
+.dex-result.is-down {
+  border-color: color-mix(in srgb, var(--down) 45%, var(--border));
+}
+
+.dex-result.is-wait {
+  color: #e0a63a;
+  border-color: color-mix(in srgb, #e0a63a 45%, var(--border));
+}
+
 .dex-note {
   margin: 6px 0 0;
   font-size: 12px;
