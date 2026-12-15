@@ -81,7 +81,7 @@ Jeśli `bubblewrap update` zapyta o wersję, zostaw `0.1.0` / kod `1` przy pierw
 
 `https://swapwick.com/.well-known/assetlinks.json`
 
-To **nie** może być `https://swapwick.com/.well-known/assetlinks.json`. GitHub Pages dla repozytorium projektowego (`sellthenews/opencharts`) publikuje tylko pod `/opencharts/`, więc plik trzeba dodać w repozytorium strony użytkownika/organizacji (`sellthenews.github.io`) albo na własnej domenie ustawionej jako host.
+Na własnej domenie swapwick.com plik jest dostępny pod `https://swapwick.com/.well-known/assetlinks.json` (zwraca 200). Gdyby strona była publikowana tylko pod ścieżką repozytorium projektowego, plik trzeba by dodać w repozytorium strony użytkownika/organizacji (`sellthenews.github.io`).
 
 Szablon jest w [assetlinks.example.json](assetlinks.example.json). Odczytaj odcisk SHA-256 keystore:
 

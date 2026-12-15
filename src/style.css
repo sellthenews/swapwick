@@ -895,6 +895,46 @@ button.interval.is-active:hover,
     "star icon ex chg";
 }
 
+.watch-mode-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.watch-mode-tab {
+  flex: 1 1 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.watch-mode-tab:hover {
+  color: var(--text);
+  background: var(--btn-hover);
+}
+
+.watch-mode-tab.is-on {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--btn-hover);
+}
+
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  .watch-mode-tabs {
+    display: none;
+  }
+}
+
+html.xapp .watch-mode-tabs {
+  display: none;
+}
+
 .watch-star {
   grid-area: star;
   align-self: center;
@@ -2025,6 +2065,31 @@ html.xapp #pair-btn.pair-search {
   text-transform: lowercase;
 }
 
+/* Star in symbol search rows (DEX). Same colours as the token list star. */
+.sym-star {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sym-star:hover {
+  background: var(--btn-hover);
+  color: var(--text);
+}
+
+.sym-star.is-on {
+  color: #f5c542;
+}
+
 .sym-type[data-type="dex"] {
   color: #a78bfa;
   border-color: color-mix(in srgb, #a78bfa 45%, transparent);
@@ -2145,7 +2210,7 @@ html.xapp #pair-btn.pair-search {
   display: none;
 }
 
-#chart-menu button {
+#chart-menu button:not([hidden]) {
   display: block;
   width: 100%;
   text-align: left;
@@ -2167,6 +2232,16 @@ html.xapp #pair-btn.pair-search {
   cursor: default;
 }
 
+
+#chart-menu .chart-menu-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--border);
+}
+
+#chart-menu .chart-menu-sep[hidden] {
+  display: none;
+}
 
 #cursor-mode-pop {
   position: absolute;
@@ -4677,6 +4752,24 @@ html[data-mode="dex"] .sym-source {
   align-items: center;
 }
 
+/* Issuer address: theme text colour, not the browser's default link blue. */
+.dex-issuer a {
+  color: var(--text);
+  text-decoration: underline dotted;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
+}
+
+.dex-issuer a:visited {
+  color: var(--text);
+}
+
+.dex-issuer a:hover,
+.dex-issuer a:focus-visible {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+
 .dex-badge {
   display: inline-block;
   padding: 0 6px;
@@ -5105,6 +5198,19 @@ html:not(.xapp) .dex-tabs button[data-dex-tab="amm"] { order: 5; }
 
 .dex-result.is-down {
   color: var(--down);
+}
+
+.dex-result.is-up {
+  border-color: color-mix(in srgb, var(--up) 45%, var(--border));
+}
+
+.dex-result.is-down {
+  border-color: color-mix(in srgb, var(--down) 45%, var(--border));
+}
+
+.dex-result.is-wait {
+  color: #e0a63a;
+  border-color: color-mix(in srgb, #e0a63a 45%, var(--border));
 }
 
 .dex-note {
@@ -7483,8 +7589,8 @@ textarea,
 .pnl-card { padding: 4px 0 8px; }
 .pnl-k { margin: 0; color: #94a3b8; font-size: 13px; }
 .pnl-total { margin: 4px 0 10px; font-size: 28px; font-weight: 800; }
-.pnl-total.up, .pnl-split .up, .pnl-token .up { color: #22c55e; }
-.pnl-total.down, .pnl-split .down, .pnl-token .down { color: #ef4444; }
+.pnl-total.up, .pnl-split .up, .pnl-token .up { color: #2dd4bf; }
+.pnl-total.down, .pnl-split .down, .pnl-token .down { color: #ff6b6e; }
 .pnl-split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pnl-split span, .pnl-count { color: #94a3b8; font-size: 12px; }
 .pnl-split strong { display: block; font-size: 16px; }
@@ -8109,6 +8215,23 @@ html.xapp #live-status {
   color: var(--text);
   border-bottom: 1px solid var(--border);
   font-size: 14px;
+}
+
+.xaman-config-note .xaman-retry {
+  margin-left: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--btn);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.xaman-config-note .xaman-retry:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 #legal-overlay {
@@ -9114,4 +9237,87 @@ html.xapp[data-xapp-tab="trade"] [data-dex-tab="account"] {
   font-size: 12px;
   cursor: pointer;
   padding: 4px 6px;
+}
+
+/* Trade picker: no letter-avatar fallback; the icon shows only when a real image loaded. */
+.token-pill .asset-icon:not(.has-img) {
+  display: none;
+}
+
+/* Activity → PnL: positive profit values use the active bottom-nav colour; labels keep the normal text colour. Losses stay red. */
+.acct-worth.up[data-acct-stat="realized"],
+.acct-worth.up[data-acct-stat="unrealized"],
+.acct-worth.up[data-acct-stat="potential"] {
+  color: var(--text);
+}
+
+.acct-worth.up[data-acct-stat="realized"] strong,
+.acct-worth.up[data-acct-stat="unrealized"] strong,
+.acct-worth.up[data-acct-stat="potential"] strong {
+  color: #2dd4bf;
+}
+
+/* Activity → PnL: negative profit values in the app's soft coral (#ff6b6e, the delete-control red), which reads well on the dark panels and sits well next to the teal. */
+.acct-worth.down[data-acct-stat="realized"] strong,
+.acct-worth.down[data-acct-stat="unrealized"] strong,
+.acct-worth.down[data-acct-stat="potential"] strong {
+  color: #ff6b6e;
+}
+
+/* Activity → Tokens cards (variant A): the profit/loss block and its two buttons use lime for profit and soft coral for loss; the Wartość value stays teal. */
+:root {
+  --hold-profit: #a3e635;
+  --hold-loss: #ff6b6e;
+}
+
+.hold-side.up {
+  color: var(--hold-profit);
+}
+
+.hold-side.down {
+  color: var(--hold-loss);
+}
+
+.hold-side.up .hold-actions button {
+  color: var(--hold-profit);
+}
+
+.hold-side.down .hold-actions button {
+  color: var(--hold-loss);
+}
+
+/* Pull to refresh (touch screens only). Fixed, so it never moves the layout. */
+.ptr-indicator {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: 60;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--panel, #101a24);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -44px);
+  transition: opacity 0.15s ease;
+}
+.ptr-ring {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(45, 212, 191, 0.3);
+  border-top-color: #2dd4bf;
+  transform: rotate(var(--ptr-turn, 0deg));
+}
+.ptr-indicator.is-armed .ptr-ring { border-top-color: #2dd4bf; border-right-color: #2dd4bf; }
+.ptr-indicator.is-refreshing .ptr-ring { animation: ptr-spin 0.8s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+html.xapp #dex-body,
+html.xapp #dex-panel,
+#workspace {
+  overscroll-behavior-y: contain;
 }

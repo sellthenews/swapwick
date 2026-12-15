@@ -45,7 +45,7 @@ export function priceImpactPct(mid: number, average: number): number {
   return (Math.abs(average - mid) / mid) * 100;
 }
 
-/** 12 drops is 0.000012 XRP. */
+/** 12 drops is the base fee on the ledger today. The real fee is set by Xaman when you sign. */
 export function networkFeeLabel(drops: number): string {
   const xrp = (drops / 1_000_000).toFixed(6);
   return `${drops} drops (${xrp} XRP)`;
@@ -57,8 +57,6 @@ export function swapPreviewLines(lines: {
   rate: string;
   priceImpactPct: number;
   slippagePct: number;
-  networkFee: string;
-  total: string;
 }): string[] {
   return [
     `Pair: ${lines.pair}`,
@@ -66,8 +64,6 @@ export function swapPreviewLines(lines: {
     `Rate: ${lines.rate}`,
     `Price impact: ${lines.priceImpactPct.toFixed(2)}%`,
     `Slippage: ${lines.slippagePct}%`,
-    `Network fee: ${lines.networkFee}`,
-    `Total: ${lines.total}`,
   ];
 }
 

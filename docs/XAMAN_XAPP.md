@@ -22,7 +22,7 @@ Open the [Xaman Developer Console](https://apps.xumm.dev) with the same Xumm app
 | Permissions | Sign requests created by this app. Read the opening account from the one-time token. No secret keys, no destination tag required. |
 | Networks | XRPL mainnet and Xahau. |
 
-Save, then open the xApp from Xaman on a phone. The account should fill Watch Wallet without a Connect button. Chart, Markets, Swap, and PnL sit on the bottom tab bar.
+Save, then open the xApp from Xaman on a phone. The account should fill Watch Wallet without a Connect button. Trade, Chart, Tokens, Favourites, and Activity sit on the bottom tab bar.
 
 ## Requirement map
 
@@ -36,13 +36,13 @@ Checked against the Xaman xApp requirements and the publishing review notes.
 | No Connect, Login, or Disconnect inside the xApp | `xAppToken` or `?xapp=1` hides Connect, Disconnect and the Xaman button. The SDK exchanges the one-time token and fills the watch wallet. Signing is a separate button the user presses. There is no QR. |
 | Privacy, Terms, and Support inside the xApp | The top-right More menu (`#xapp-more-legal`) has Support (`https://x.com/swapwick` via `openBrowser`), Privacy, and Terms. They are not pinned above the tabs. |
 | Independence | That same menu says Swapwick is not affiliated with XRPL Labs or Xaman. |
-| Fees explained before sign | The preview says one signature, shows the ledger network fee, and notes that Xaman shows its own service fee. Swapwick adds no charge. |
+| Fees explained before sign | The preview says one signature, and notes that the network fee is shown in Xaman before you sign. Swapwick charges nothing. |
 | No seed entry | The UI never asks for a family seed, secret numbers, or a private key. |
 | Signing only after a click | `openSignRequest` runs from the sign button, not on load. |
 | External links | Links to another host, `target=_blank`, GitHub, explorers, and the X share intent call `xapp.openBrowser` (or `postMessage` `{command:'openBrowser'}`). Same-origin Privacy and Terms stay in the webview. |
 | Close | There is no close control in the xApp. Xaman's own back gesture leaves the app. The page does not push a history entry. |
 | Account-scoped chart state | Drawings, templates, indicator settings, and Fib defaults are stored under that r-address. |
-| No payload polling | After the SDK reports `SIGNED`, the app reads the payload once for the hash. |
+| No payload polling | After `SIGNED`, nothing is read or looked up; the payload is read once only if no event arrives before the 95 s timeout (for example after the back gesture). |
 | 360px, 16px text, 40px targets | The More-menu links and the bottom tabs use at least 40px targets. The panels sit on the tab bar. |
 
 ## What Mateusz does in the Xaman console

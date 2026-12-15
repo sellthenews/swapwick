@@ -71,7 +71,7 @@ test('a sign request forces the active ledger and does not add our own instructi
 
 test('websocket status stays readable', () => {
   assert.equal(signStatusLabel({ opened: true }), 'Opened in Xaman');
-  assert.equal(signStatusLabel({ signed: false }), 'Xaman rejected this request. Nothing was sent.');
+  assert.equal(signStatusLabel({ signed: false }), 'Rejected. Nothing was sent.');
   assert.equal(signStatusLabel({ expired: true }), 'This request expired. Nothing was sent.');
   assert.equal(signStatusLabel({ signed: true, dispatched_result: 'tesSUCCESS' }), 'Signed');
 });

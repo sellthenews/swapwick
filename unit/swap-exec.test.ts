@@ -99,7 +99,7 @@ test('slippage is a band around the touch, for both sides and both XRP orientati
   assert.ok(offerPrice(xrpQuoteBuy, 'buy') <= 1.32 * 1.01 + 1e-9);
 });
 
-test('the preview names the trade and the ledger network fee', () => {
+test('the preview names the trade and has no network fee or total line', () => {
   assert.equal(networkFeeLabel(12), '12 drops (0.000012 XRP)');
   assert.ok(Math.abs(priceImpactPct(1, 1.01) - 1) < 1e-9);
   const lines = swapPreviewLines({
@@ -108,9 +108,7 @@ test('the preview names the trade and the ledger network fee', () => {
     rate: '0.5 RLUSD',
     priceImpactPct: 1,
     slippagePct: 0.5,
-    networkFee: networkFeeLabel(12),
-    total: '10 XRP + 12 drops (0.000012 XRP)',
   });
-  assert.deepEqual(lines.at(-2), 'Network fee: 12 drops (0.000012 XRP)');
-  assert.equal(lines.at(-1), 'Total: 10 XRP + 12 drops (0.000012 XRP)');
+  assert.equal(lines.length, 5);
+  assert.equal(lines.some((l) => /Network fee|Total/.test(l)), false);
 });

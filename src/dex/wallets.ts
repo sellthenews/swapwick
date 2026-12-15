@@ -93,11 +93,11 @@ export async function disconnectWallet(): Promise<void> {
   emit();
 }
 
-export async function signWithWallet(ledger: LedgerId, tx: TxJson, onOpen?: (url: string, qr: string) => void): Promise<WalletSignResult> {
+export async function signWithWallet(ledger: LedgerId, tx: TxJson, onOpen?: (url: string, qr: string) => void, hooks: { onSigned?: () => void } = {}): Promise<WalletSignResult> {
   const address = session.address ?? (inXapp() ? xamanState().account : null);
   if (!address) throw new Error(inXapp() ? t('xapp.accountMissing') : 'Connect Xaman first');
   if (tx.Account && tx.Account !== address) tx.Account = address;
-  return signWithXaman(ledger, tx, onOpen);
+  return signWithXaman(ledger, tx, onOpen, hooks);
 }
 
 export function initWalletMenu(): void {

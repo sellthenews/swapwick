@@ -12,8 +12,8 @@ test('context menu: right-click opens the menu, Reset chart closes it', async ({
   await page.mouse.click(box!.x + box!.width * 0.5, box!.y + box!.height * 0.4, { button: 'right' });
   const menu = page.locator('#chart-menu');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: 'Reset chart' })).toBeVisible();
-  await menu.getByRole('menuitem', { name: 'Reset chart' }).click();
+  await expect(menu.getByRole('menuitem', { name: 'Reset chart view' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Reset chart view' }).click();
   await expect(menu).toBeHidden();
   await expect(page.locator('#status')).toContainText(/Chart view reset/);
 });

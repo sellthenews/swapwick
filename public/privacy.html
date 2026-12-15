@@ -68,7 +68,7 @@
     <main>
       <nav class="privacy-brand"><a href="./"><img class="brand-mark" src="./favicon.svg" width="24" height="24" alt="" />Swapwick</a></nav>
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: 11 December 2026</p>
+      <p class="updated">Last updated: 14 December 2026</p>
       <p>Operator: Mateusz Płaszczyński.</p>
       <p>
         Swapwick is an open-source XRPL and Xahau terminal at
@@ -76,16 +76,17 @@
         There is no Swapwick account. Drawings and chart settings stay in this browser, or in the Xaman user store when the xApp is open, under your r-address.
       </p>
       <h2>Fees</h2>
-      <p>You sign one transaction in Xaman. Swapwick does not add its own charge. The only cost is the ledger network fee (about 0.000012 XRP/XAH), shown before you sign.</p>
+      <p>You sign in Xaman. Swapwick charges nothing. You pay the ledger network fee, shown in Xaman before you sign, and on AMM trades the pool's trading fee. A new token may first need a separate TrustSet signature.</p>
       <h2>What the page talks to</h2>
       <ul>
         <li>XRPL and Xahau public ledger nodes (order books, AMM, and account history).</li>
         <li>xrplmeta, for token icons and issuer metadata.</li>
         <li>GeckoTerminal, for prices and candles.</li>
-        <li>Our Cloudflare Worker at <a href="https://swapwick.com/api">swapwick.com/api</a>: a ledger proxy, a feedback note you choose to send, the Xaman public API key, and an anonymous visit count at /api/visits.</li>
+        <li>Our Cloudflare Worker at <a href="https://swapwick.com/api">swapwick.com/api</a>: a ledger proxy, a feedback note you choose to send, the Xaman public API key, and an anonymous visit count at /api/visits. If the Worker cannot be reached, the visit count comes from the public counter at abacus.jasoncameron.dev instead.</li>
         <li>Xaman, to exchange the one-time token, sign transactions, and optionally store drawings.</li>
         <li>Wallet address lookups on the public ledger when you paste or watch an r-address.</li>
       </ul>
+      <p>A feedback note you send from the form, with the contact you choose to add, is stored in our Cloudflare D1 database so we can read and answer it. It is not shared or sold. To limit spam, the Worker keeps in Cloudflare KV a counter keyed by a SHA-256 hash of your IP address, for up to one hour after your last sent note (at most 5 notes). The IP address itself is not stored.</p>
       <h2>What we do not do</h2>
       <p>Swapwick does not ask for a seed or secret key, does not show ads, and does not sell data. Swapwick does not set cookies. These pages do not include an analytics script of their own. The browser localStorage keeps UI settings, drawings, the address you view, and cached chart and account data for that address. Charts, prices, and labels are not investment advice.</p>
 
@@ -100,7 +101,7 @@
       <hr />
 
       <h1 lang="pl">Polityka prywatności</h1>
-      <p class="updated" lang="pl">Ostatnia aktualizacja: 11 grudnia 2026</p>
+      <p class="updated" lang="pl">Ostatnia aktualizacja: 14 grudnia 2026</p>
       <p lang="pl">Operator: Mateusz Płaszczyński.</p>
       <p lang="pl">
         Swapwick to otwarty terminal XRPL i Xahau pod adresem
@@ -108,16 +109,17 @@
         Nie ma konta Swapwick. Rysunki i ustawienia wykresu zostają w tej przeglądarce albo, gdy xApp jest otwarty, w magazynie użytkownika Xaman pod Twoim adresem r.
       </p>
       <h2 lang="pl">Opłaty</h2>
-      <p lang="pl">Podpisujesz jedną transakcję w Xaman. Swapwick nie dolicza własnej opłaty. Jedyny koszt to opłata sieci ledgeru (około 0,000012 XRP/XAH), pokazana przed podpisem.</p>
+      <p lang="pl">Podpisujesz w Xaman. Swapwick nic nie pobiera. Płacisz opłatę sieci ledgeru, pokazaną w Xaman przed podpisem, a przy transakcjach AMM także opłatę handlową puli. Nowy token może najpierw wymagać osobnego podpisu TrustSet.</p>
       <h2 lang="pl">Z czym rozmawia strona</h2>
       <ul lang="pl">
         <li>Publiczne węzły XRPL i Xahau (arkusze zleceń, AMM i historia konta).</li>
         <li>xrplmeta, ikony tokenów i metadane emitentów.</li>
         <li>GeckoTerminal, ceny i świece.</li>
-        <li>Nasz Cloudflare Worker pod adresem <a href="https://swapwick.com/api">swapwick.com/api</a>: pośrednik ledgeru, notatka, którą sam wyślesz, publiczny klucz API Xaman oraz anonimowy licznik odwiedzin pod /api/visits.</li>
+        <li>Nasz Cloudflare Worker pod adresem <a href="https://swapwick.com/api">swapwick.com/api</a>: pośrednik ledgeru, notatka, którą sam wyślesz, publiczny klucz API Xaman oraz anonimowy licznik odwiedzin pod /api/visits. Gdy Worker jest nieosiągalny, licznik odwiedzin pochodzi z publicznego licznika abacus.jasoncameron.dev.</li>
         <li>Xaman: wymiana jednorazowego tokenu, podpisywanie transakcji i opcjonalny zapis rysunków.</li>
         <li>Odczyt adresu portfela w publicznym ledgerze, gdy wkleisz albo obserwujesz adres r.</li>
       </ul>
+      <p lang="pl">Notatkę wysłaną z formularza, razem z kontaktem, który sam dodasz, zapisujemy w naszej bazie Cloudflare D1, żeby ją przeczytać i odpowiedzieć. Nie udostępniamy jej ani nie sprzedajemy. Aby ograniczyć spam, Worker przechowuje w Cloudflare KV licznik podpisany skrótem SHA-256 Twojego adresu IP, przez maksymalnie godzinę od ostatniej wysłanej notatki (najwyżej 5 notatek). Sam adres IP nie jest zapisywany.</p>
       <h2 lang="pl">Czego nie robimy</h2>
       <p lang="pl">Swapwick nie prosi o seed ani klucz tajny, nie pokazuje reklam i nie sprzedaje danych. Swapwick nie ustawia ciasteczek. Te strony nie zawierają własnego skryptu analitycznego. localStorage przeglądarki trzyma ustawienia interfejsu, rysunki, oglądany adres oraz pamięć podręczną wykresu i danych konta dla tego adresu. Wykresy, ceny i etykiety nie są poradą inwestycyjną.</p>
 

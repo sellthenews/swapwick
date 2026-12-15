@@ -12,7 +12,6 @@ export interface ChartMenuHandlers {
   clearDrawings: () => void;
   exportDrawings?: () => void;
   importDrawings?: () => void;
-  extendFib?: () => void;
   watchlistLabel?: () => string;
   isOnWatchlist?: () => boolean;
   toggleWatchlist?: () => void;
@@ -21,7 +20,15 @@ export interface ChartMenuHandlers {
   canRemove?: () => boolean;
   removeDrawing?: () => void;
   openChartLook?: () => void;
+  /** Touch long-press opens the menu only when this says yes (cursor tool, no drawing in progress). */
+  canLongPress?: () => boolean;
+  /** "Hide outlier wicks" toggle (DEX charts). */
+  hideWicksOn?: () => boolean;
+  toggleHideWicks?: () => void;
 }
+
+const LONG_PRESS_MS = 600;
+const LONG_PRESS_SLOP_PX = 10;
 
 function formatPrice(price: number): string {
   if (Math.abs(price) >= 1000) return price.toFixed(2);
@@ -41,7 +48,27 @@ export function initChartMenu(
     menu.hidden = true;
   }
 
-  function open(ev: MouseEvent): void {
+  /** Hide a separator when the group before or after it has nothing visible. */
+  function tidySeparators(): void {
+    const kids = [...menu.children] as HTMLElement[];
+    let seenItem = false;
+    let pending: HTMLElement | null = null;
+    for (const el of kids) {
+      if (el.classList.contains('chart-menu-sep')) {
+        el.hidden = true;
+        if (seenItem) pending = el;
+        continue;
+      }
+      if (el.hidden) continue;
+      if (pending) {
+        pending.hidden = false;
+        pending = null;
+      }
+      seenItem = true;
+    }
+  }
+
+  function open(ev: { clientX: number; clientY: number; preventDefault: () => void }): void {
     ev.preventDefault();
     lastPrice = priceAt(ev.clientX, ev.clientY);
     const removeItem = menu.querySelector<HTMLElement>('[data-chart-menu="remove"]');
@@ -69,7 +96,16 @@ export function initChartMenu(
       watchItem.classList.toggle('btn-danger', onList);
     }
     const settingsItem = menu.querySelector<HTMLElement>('[data-chart-menu="settings"]');
-    if (settingsItem) settingsItem.hidden = !handlers.canOpenSettings?.();
+    const fibSelected = handlers.canOpenSettings?.() ?? false;
+    if (settingsItem) settingsItem.hidden = !fibSelected;
+    const wicksItem = menu.querySelector<HTMLElement>('[data-chart-menu="hide-wicks"]');
+    if (wicksItem) {
+      const on = handlers.hideWicksOn?.() ?? false;
+      wicksItem.hidden = !handlers.toggleHideWicks;
+      wicksItem.setAttribute('aria-checked', on ? 'true' : 'false');
+      wicksItem.textContent = (on ? '✓ ' : '') + t('menu.hideWicks');
+    }
+    tidySeparators();
     menu.hidden = false;
     const pad = 8;
     const w = menu.offsetWidth;
@@ -80,7 +116,57 @@ export function initChartMenu(
     menu.style.top = `${Math.max(pad, y)}px`;
   }
 
-  wrap.addEventListener('contextmenu', (ev) => open(ev));
+  // Touch long-press. iOS (and the Xaman xApp web view) never sends contextmenu.
+  let pressTimer = 0;
+  let pressStart: { x: number; y: number; id: number } | null = null;
+  let suppressUntil = 0;
+  const cancelPress = (): void => {
+    window.clearTimeout(pressTimer);
+    pressTimer = 0;
+    pressStart = null;
+  };
+  wrap.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'touch') return;
+    if (pressStart) {
+      cancelPress(); // second finger: pinch, not a press
+      return;
+    }
+    if (handlers.canLongPress && !handlers.canLongPress()) return;
+    pressStart = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+    pressTimer = window.setTimeout(() => {
+      const at = pressStart;
+      cancelPress();
+      if (!at) return;
+      suppressUntil = Date.now() + 900;
+      open({ clientX: at.x, clientY: at.y, preventDefault: () => undefined });
+    }, LONG_PRESS_MS);
+  });
+  wrap.addEventListener('pointermove', (ev) => {
+    if (!pressStart || ev.pointerId !== pressStart.id) return;
+    if (Math.hypot(ev.clientX - pressStart.x, ev.clientY - pressStart.y) > LONG_PRESS_SLOP_PX) cancelPress();
+  });
+  wrap.addEventListener('pointerup', cancelPress);
+  wrap.addEventListener('pointercancel', cancelPress);
+  // The tap that ends a long-press must not reach the chart or close the menu.
+  wrap.addEventListener(
+    'click',
+    (ev) => {
+      if (Date.now() < suppressUntil) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    },
+    true,
+  );
+
+  wrap.addEventListener('contextmenu', (ev) => {
+    // Android sends contextmenu after our own long-press opened the menu.
+    if (Date.now() < suppressUntil && !menu.hidden) {
+      ev.preventDefault();
+      return;
+    }
+    open(ev);
+  });
 
   menu.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-chart-menu]');
@@ -92,21 +178,21 @@ export function initChartMenu(
     else if (action === 'remove') handlers.removeDrawing?.();
     else if (action === 'clear-drawings') {
       close();
-      void askConfirm(t('menu.confirmRemoveAll'), t('menu.remove')).then((ok) => {
+      void askConfirm(t('menu.confirmRemoveAll'), t('menu.deleteAll')).then((ok) => {
         if (ok) handlers.clearDrawings();
       });
       return;
     } else if (action === 'export') handlers.exportDrawings?.();
     else if (action === 'import') handlers.importDrawings?.();
-    else if (action === 'extend') handlers.extendFib?.();
     else if (action === 'watchlist') handlers.toggleWatchlist?.();
     else if (action === 'settings') handlers.openSettings?.();
+    else if (action === 'hide-wicks') handlers.toggleHideWicks?.();
     else if (action === 'chart-look') handlers.openChartLook?.();
     close();
   });
 
   document.addEventListener('mousedown', (ev) => {
-    if (menu.hidden) return;
+    if (menu.hidden || Date.now() < suppressUntil) return;
     if (!menu.contains(ev.target as Node)) close();
   });
 

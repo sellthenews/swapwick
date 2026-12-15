@@ -130,7 +130,7 @@
             </li>
             <li>
               <strong data-i18n="land.why3">Free, and private</strong>
-              <span data-i18n="land.why3Body">Open source. An account is an email or a provider id, plus a public count. We do not sell that list.</span>
+              <span data-i18n="land.why3Body">Open source. No account: settings stay in your browser, or in your Xaman user store in the xApp. We keep an anonymous visit count and any feedback you choose to send.</span>
             </li>
           </ul>
         </div>
@@ -152,7 +152,7 @@
               <div class="feature-media">
               </div>
               <h3 data-i18n="land.shotLook">Appearance</h3>
-              <p data-i18n="land.adv2Body">Light, dark, dim, and Swapwick. Control the background, grid, crosshair, scales, and candles.</p>
+              <p data-i18n="land.adv2Body">One Swapwick theme, with adjustable chart colors: background, grid, crosshair, scales, and candles.</p>
             </article>
             <article>
               <div class="feature-media">
@@ -174,11 +174,11 @@
             </article>
             <article>
               <h3 data-i18n="land.diffFree">Open source</h3>
-              <p data-i18n="land.diffFreeBody">AGPL-3.0. One chart for every account, with the source on GitHub.</p>
+              <p data-i18n="land.diffFreeBody">AGPL-3.0. One chart for every wallet, with the source on GitHub.</p>
             </article>
             <article>
               <h3 data-i18n="land.shotLight">Privacy</h3>
-              <p data-i18n="land.diffLead">An account stores an email or a provider id, and adds one to the public count. We do not sell that list.</p>
+              <p data-i18n="land.diffLead">Open source. No account: settings stay in your browser, or in your Xaman user store in the xApp. We keep an anonymous visit count and any feedback you choose to send.</p>
             </article>
           </div>
         </section>
@@ -222,7 +222,7 @@
         </section>
         <section class="intro-final reveal" aria-labelledby="intro-final-title">
           <h2 id="intro-final-title" data-i18n="land.finalTitle">The chart is open.</h2>
-          <p data-i18n="land.finalBody">Same tools for every account.</p>
+          <p data-i18n="land.finalBody">Same tools for every wallet.</p>
           <button type="button" id="intro-final" class="intro-btn intro-btn-primary" data-i18n="land.openFree">Open the chart, free</button>
         </section>
         <footer class="intro-foot">
@@ -708,16 +708,20 @@
     </div>
     <input type="file" id="import-file" accept="application/json,.json" hidden />
     <div id="chart-menu" hidden role="menu" aria-label="Chart menu" data-i18n-aria="menu.chartMenu">
-      <button type="button" role="menuitem" data-chart-menu="reset" data-i18n="menu.reset">Reset chart</button>
+      <button type="button" role="menuitem" data-chart-menu="reset" data-i18n="menu.reset">Reset chart view</button>
+      <div class="chart-menu-sep" role="separator"></div>
       <button type="button" role="menuitem" data-chart-menu="copy-price" data-i18n="menu.copyPrice">Copy price</button>
       <button type="button" role="menuitem" data-chart-menu="add-alert" data-i18n="menu.addAlert">Add alert</button>
+      <div class="chart-menu-sep" role="separator"></div>
       <button type="button" role="menuitem" data-chart-menu="watchlist" data-i18n="menu.addWatchGeneric">Add symbol to watchlist</button>
-      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="remove" hidden data-i18n="menu.remove">Remove</button>
-      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="clear-drawings" data-i18n="menu.removeAll">Remove all drawings</button>
+      <div class="chart-menu-sep" role="separator"></div>
+      <button type="button" role="menuitem" data-chart-menu="settings" hidden data-i18n="menu.settings">Drawing settings…</button>
+      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="remove" hidden data-i18n="menu.remove">Remove drawing</button>
       <button type="button" role="menuitem" data-chart-menu="export" data-i18n="menu.export">Export drawings</button>
-      <button type="button" role="menuitem" data-chart-menu="import" data-i18n="menu.import">Import drawings</button>
-      <button type="button" role="menuitem" data-chart-menu="settings" hidden data-i18n="menu.settings">Settings…</button>
-      <button type="button" role="menuitem" data-chart-menu="extend" data-i18n="menu.extendFib">Extend Fib right</button>
+      <button type="button" role="menuitem" data-chart-menu="import" data-i18n="menu.import">Import drawings…</button>
+      <button type="button" role="menuitem" class="btn-danger" data-chart-menu="clear-drawings" data-i18n="menu.removeAll">Delete all drawings…</button>
+      <div class="chart-menu-sep" role="separator"></div>
+      <button type="button" role="menuitemcheckbox" aria-checked="false" data-chart-menu="hide-wicks" data-i18n="menu.hideWicks">Hide outlier wicks</button>
     </div>
     <div id="fib-modal" hidden>
       <div class="fib-modal-backdrop"></div>
@@ -835,7 +839,7 @@
         <h2 id="xaman-sign-title" data-i18n="xapp.signTitle">Sign with Xaman</h2>
         <p id="xaman-sign-summary"></p>
         <p id="xaman-sign-meta"></p>
-        <p id="xaman-sign-fee" data-i18n="xapp.feeLine">1 signature. No Swapwick fee. Xaman shows its own service fee in the sign screen.</p>
+        <p id="xaman-sign-fee" data-i18n="xapp.feeLine">1 signature. No Swapwick fee. The network fee is shown in Xaman before you sign.</p>
         <p id="xaman-sign-push" data-i18n="xapp.pushSent" hidden>Request sent to your Xaman app</p>
         <img id="xaman-sign-qr" alt="Xaman sign QR code" width="148" height="148" />
         <p id="xaman-sign-status" data-i18n="xapp.waiting" role="status">Waiting for Xaman</p>
