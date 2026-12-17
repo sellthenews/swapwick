@@ -786,7 +786,25 @@ export function midFromBooks(bids: number[], asks: number[]): BookQuote {
   return { bid, ask, mid };
 }
 
+const VALIDATED_TTL_MS = 4_000;
+const validatedCache = new Map<string, { at: number; value: Promise<{ index: number; closeTime: number }> }>();
+
+/**
+ * Validated ledger index. The Tokeny list asks for it once per token when it prices rows itself;
+ * a few seconds of sharing turns that into one request per ledger.
+ */
 export async function fetchValidatedLedger(network: DexNetwork): Promise<{ index: number; closeTime: number }> {
+  const hit = validatedCache.get(network.id);
+  if (hit && Date.now() - hit.at < VALIDATED_TTL_MS) return hit.value;
+  const value = fetchValidatedLedgerUncached(network);
+  validatedCache.set(network.id, { at: Date.now(), value });
+  value.catch(() => {
+    if (validatedCache.get(network.id)?.value === value) validatedCache.delete(network.id);
+  });
+  return value;
+}
+
+async function fetchValidatedLedgerUncached(network: DexNetwork): Promise<{ index: number; closeTime: number }> {
   const result = await ledgerRpc<{ ledger?: { ledger_index?: string | number; close_time?: number }; ledger_index?: number }>(
     network,
     'ledger',

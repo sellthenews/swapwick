@@ -1,0 +1,17 @@
+/* xApp only: touch area of at least 40px for amount and price inputs, the time zone select and the Show button. */
+html.xapp .pay-row input {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+
+html.xapp .dex-trade input[name="size"],
+html.xapp #settings-menu #tz-select,
+html.xapp #interval-custom {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+
+html.xapp .dex-watch button[type="submit"] {
+  min-height: 40px;
+  min-width: 40px;
+}

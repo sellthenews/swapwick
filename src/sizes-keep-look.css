@@ -1,0 +1,59 @@
+/* xApp only: keep the earlier look. Touch areas grow only through invisible hit areas or padding that adds no space. */
+html.xapp .pay-row input,
+html.xapp .dex-trade input[name="size"],
+html.xapp #settings-menu #tz-select,
+html.xapp #interval-custom {
+  position: relative;
+}
+
+/* Inputs cannot hold a pseudo hit area, so their visible box stays as before; see report. */
+html.xapp .pay-row input,
+html.xapp .dex-trade input[name="size"],
+html.xapp #settings-menu #tz-select,
+html.xapp #interval-custom {
+  min-height: 0;
+}
+
+html.xapp .dex-book .dex-lvl {
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  line-height: 28px;
+}
+
+html.xapp .token-pill,
+html.xapp .token-pill select {
+  min-height: 0;
+}
+
+html.xapp[data-xapp-tab="chart"] #app .xapp-chart-search {
+  min-height: 36px;
+}
+
+html.xapp #sym-modal-close {
+  min-width: 0;
+  min-height: 0;
+}
+
+html.xapp #sym-cats button {
+  min-height: 0;
+  min-width: 0;
+}
+
+html.xapp .sym-star {
+  width: 28px;
+  height: 28px;
+}
+
+html.xapp .dex-watch button[type="submit"] {
+  min-height: 0;
+  min-width: 0;
+}
+
+/* xApp: the policy row is hidden on every tab except the Chart tab, so those panels go down to the tab bar. */
+html.xapp[data-xapp-tab="trade"] #app #dex-panel,
+html.xapp[data-xapp-tab="activity"] #app #dex-panel,
+html.xapp[data-xapp-tab="tokens"] #app #sidebar #side-watch,
+html.xapp[data-xapp-tab="stars"] #app #sidebar #side-watch {
+  bottom: var(--xapp-bottom) !important;
+}

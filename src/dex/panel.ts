@@ -5,7 +5,7 @@
 
 import { t, getLang, onLangChange } from '../i18n';
 import { getStocksProxyUrl } from '../config';
-import { assetIconHtml, hydrateAssetIcons } from '../asset-icon';
+import { assetIconHtml, hydrateAssetIcons, ledgerTokenIconId } from '../asset-icon';
 import { escapeHtml } from '../html';
 import { ledgerRpc, parseAmmInfo, tradesFromAccountTx } from '../sources/ledger-rpc';
 import { amountValue, getDexNetwork, loadDexNetworkId, type LedgerAmount } from '../sources/dex-networks';
@@ -38,11 +38,24 @@ import { cancelPendingXamanSign, connectXaman, currentXappLedger, disconnectXama
 import { signWithWallet, walletSession } from './wallets';
 import { xappActive } from './xapp';
 import { formatAmountInput, parseAmount } from './amount';
+import { dualDepositMax, floorAmount, pairedAmount, pctOf, withdrawEstimate, type AmmAssetMode } from './amm-math';
+import {
+  adaptiveSlippagePct,
+  cachedRankPools,
+  clampSlippagePct,
+  ensureRankPools,
+  isSlippageFailureCode,
+  minimumReceived,
+  nextSlippageStep,
+  parseSlippageInput,
+  slippageWarning,
+} from './slippage';
 import { priceImpactPct, protectivePrice, swapOffer, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
+import { accountAmmLpLines, formatLpShare, lpPoolFromAmmInfo, lpPoolPairId, lpSharePct, type LpPoolInfo, type PoolAsset } from './account-amm-pools';
 import { clearWatchedAddresses } from './account-scope';
 import { cancelOfferSummary, formatDistancePct, groupOrders, type OrderGroup, type OrderOffer, type PricedOrder } from './order-groups';
 import { computePnl, limitSellProfit, parseWalletTx, unrealizedFromHoldings, xrpPerTokenFromOffers, bookTouchFromOffers, markFromTouch, WIDE_SPREAD, type CostLot, type LimitSell, type ParsedWalletTx, type PnlReport } from './wallet-pnl';
-import { ensureWalletPnl, latestPnlReport, onPnlReport } from './wallet-ui';
+import { ensureWalletPnl, latestPnlReport, onPnlReport, setPnlLedgerSource } from './wallet-ui';
 import { xahauTokenInfo } from './xahau-pairs';
 import { pinNativeFirst, isNativeCode } from './native-first';
 import { lookalikeWarning, type IssuerFlags } from './issuers';
@@ -120,26 +133,38 @@ function normalizeDecimalInput(input: HTMLInputElement): void {
   if (start != null && end != null) input.setSelectionRange(Math.min(start, plain.length), Math.min(end, plain.length));
 }
 
-const SLIP_KEY = 'opencharts:slippage';
+const SWAP_SLIP_KEY = 'opencharts:swap-slippage';
+const LEGACY_SLIP_KEY = 'opencharts:slippage';
 
-function readSlipPct(): number {
+interface SwapSlipPref {
+  mode: 'auto' | 'custom';
+  pct: number;
+}
+
+/** Swap slippage choice. Default: Auto (adapts to the pool). Stored under opencharts: so the xApp user store syncs it. */
+function readSwapSlipPref(): SwapSlipPref {
   try {
-    const n = Number(localStorage.getItem(SLIP_KEY));
-    if (n === 0.5 || n === 1 || n === 3) return n;
+    const raw = localStorage.getItem(SWAP_SLIP_KEY);
+    if (raw === 'auto') return { mode: 'auto', pct: NaN };
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0) return { mode: 'custom', pct: clampSlippagePct(n) };
+    }
+    // Older Market choice (0.5 / 1 / 3 buttons) carries over as the shared custom value.
+    const legacy = Number(localStorage.getItem(LEGACY_SLIP_KEY));
+    if (legacy === 0.5 || legacy === 3) return { mode: 'custom', pct: legacy };
   } catch {
     /* private mode */
   }
-  return 1;
+  return { mode: 'auto', pct: NaN };
 }
 
-function rememberSlipPct(pct: number): void {
-  try { localStorage.setItem(SLIP_KEY, String(pct)); } catch { /* private mode */ }
+function rememberSwapSlipPref(pref: SwapSlipPref): void {
+  try { localStorage.setItem(SWAP_SLIP_KEY, pref.mode === 'auto' ? 'auto' : String(pref.pct)); } catch { /* private mode */ }
 }
 
-function slipPicker(): string {
-  const current = readSlipPct();
-  const buttons = [0.5, 1, 3].map((n) => `<button type="button" data-slip="${n}" class="${n === current ? 'is-on' : ''}" aria-pressed="${n === current ? 'true' : 'false'}">${n}%</button>`).join('');
-  return `<div class="dex-muted">${escapeHtml(t('dex.slippage'))}</div><div class="trade-mode" role="group" aria-label="${escapeHtml(t('dex.slippage'))}">${buttons}<input type="hidden" name="slip" value="${current}" /></div>`;
+function slipPctText(pct: number): string {
+  return String(Math.round(pct * 100) / 100);
 }
 
 function unreadableAmount(form: HTMLFormElement, names: string[]): boolean {
@@ -174,6 +199,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   clearWatchedAddresses();
   let watchedAddress = '';
   let ledger: LedgerId = loadDexNetworkId() === 'xahau' ? 'xahau' : 'xrpl';
+  // PnL token icons follow the active ledger (Xahau tokens are not XRPL tokens).
+  setPnlLedgerSource(() => ledger);
   let pair: DexPairRef | null = null;
   let base: Asset = { currency: 'XRP' };
   let quote: Asset = { currency: 'RLUSD' };
@@ -195,12 +222,14 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   let side: 'buy' | 'sell' = 'buy';
   let orderType: 'limit' | 'market' = 'market';
   let swapOrder: SwapOrderType = 'market';
-  let preview: { tx: TxJson; summary: string[]; warn: string[]; orderType: SwapOrderType | 'amm' | 'other'; trust: Asset | null; watch: Asset[]; signLine: string } | null = null;
+  let preview: { tx: TxJson; summary: string[]; warn: string[]; orderType: SwapOrderType | 'amm' | 'other'; trust: Asset | null; watch: Asset[]; signLine: string; explain?: string[]; direct?: boolean } | null = null;
   let reviewSeq = 0;
   let signNote = '';
+  /** After a swap that the ledger rejected for slippage (tecKILLED / tecPATH_PARTIAL / tecPATH_DRY). */
+  let slipFail: { pct: number; next: number; tab: 'swap' | 'trade' } | null = null;
+  let slipWatchSeq = 0;
   let signing = false;
   let signGen = 0;
-  let bookPick: { price: number; side: 'buy' | 'sell' } | null = null;
   let amm: { reserveA: number; reserveB: number; lpSupply: number; lpCurrency: string; lpIssuer: string; fee: number; account: string } | null = null;
   let ammErr = '';
   let pairSeq = 0;
@@ -493,18 +522,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return `<section class="book-card">
       <h3>${escapeHtml(t('dex.bookTitle'))}</h3>
       <div class="dex-book">
-      <div class="dex-lvl head"><span>${escapeHtml(t('dex.price'))} (${escapeHtml(code(quote))})</span><span>${escapeHtml(t('dex.size'))} (${escapeHtml(code(base))})</span></div>
+      <div class="dex-lvl head"><span>${escapeHtml(t('dex.price'))} (<span class="tok-mini" data-book-icon="quote">${assetIcon(quote)}</span>${escapeHtml(code(quote))})</span><span>${escapeHtml(t('dex.size'))} (<span class="tok-mini" data-book-icon="base">${assetIcon(base)}</span>${escapeHtml(code(base))})</span></div>
       ${asks}
       <div class="dex-spread">${escapeHtml(t('dex.spread'))} <strong>—</strong></div>
       ${bids}
       <p class="dex-muted book-empty" hidden>${escapeHtml(t('dex.emptyBook'))}</p>
       </div>
     </section>
-    <form class="dex-trade" data-dex-form="book-limit">
-      <p class="dex-muted">${bookPick ? `${bookPick.side === 'buy' ? escapeHtml(t('dex.buy')) : escapeHtml(t('dex.sell'))} 0% limit @ ${fmt(bookPick.price, 8)} ${escapeHtml(code(quote))}` : 'Pick a price in the book.'}</p>
-      <label>Size <input name="size" inputmode="decimal" placeholder="${escapeHtml(code(base))}" /></label>
-      <button type="submit" class="dex-go" ${bookPick ? '' : 'disabled'}>${escapeHtml(t('xapp.reviewTx'))}</button>
-    </form>
     <canvas id="dex-depth" class="dex-depth" width="320" height="140" aria-label="${escapeHtml(t('dex.depth'))}"></canvas>`;
   }
 
@@ -749,9 +773,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function slipFraction(form: HTMLFormElement): number {
-    const slipPct = num(form.querySelector('[name="slip"]'));
-    const pct = slipPct === 0.5 || slipPct === 1 || slipPct === 3 ? slipPct : readSlipPct();
-    return pct / 100;
+    // Swap and Market share one slippage choice (Auto from the pool, or the user's own %).
+    return swapSlipPct(form) / 100;
   }
 
   function blockUnsigned(note: string): void {
@@ -787,13 +810,79 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return `<div class="dex-note" role="status">${signNote}</div>`;
   }
 
+  function explainReview(): string {
+    if (!preview) return '';
+    const problem = signing ? '' : reviewProblem();
+    const s = xamanState();
+    const blocked = Boolean(problem) || Boolean(preview.trust && account && !hasLine(preview.trust));
+    const signLabel = !s.configured ? t('dex.xamanNotReady') : !s.account ? t('dex.sign') : t('dex.sign');
+    return `<div class="dex-preview" role="region" aria-label="${escapeHtml(t('dex.preview'))}" data-sign-explain>
+      <h3>${escapeHtml(t('dex.preview'))}</h3>
+      <ul>${(preview.explain ?? preview.summary).concat(ledger === 'xahau' ? [t('dex.netXahau')] : []).map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
+      ${preview.warn.map((w) => `<p class="dex-warn">${escapeHtml(w)}</p>`).join('')}
+      ${problem ? `<p class="dex-warn" role="status">${escapeHtml(problem)}</p>` : ''}
+      <button type="button" class="dex-sign" data-dex-sign ${signing || blocked || !(s.configured && s.account) ? 'disabled' : ''}>${escapeHtml(signLabel)}</button>
+      <button type="button" class="dex-mini" data-sign-cancel style="display:block;width:100%;margin-top:8px;min-height:44px;font-size:16px" ${signing ? 'disabled' : ''}>${escapeHtml(t('dex.cancel'))}</button>
+      ${signNote ? `<div class="dex-note" role="status">${signNote}</div>` : ''}
+    </div>`;
+  }
+
+  /** A TrustSet that adds a line (limit above 0), not one that removes it. */
+  function isTrustAddPreview(): boolean {
+    if (preview?.tx.TransactionType !== 'TrustSet') return false;
+    const limit = (preview.tx.LimitAmount as { value?: string } | undefined)?.value;
+    return Number(limit) > 0;
+  }
+
+  function trustAddReview(): string {
+    if (!preview) return '';
+    const s = xamanState();
+    const limit = preview.tx.LimitAmount as { currency?: string; issuer?: string } | undefined;
+    const token = preview.summary[0] ?? t('xapp.trustLine');
+    const issuer = limit?.issuer ?? '';
+    const reserveNeed = nativeNeedXrp({ TransactionType: 'TrustSet', Fee: '12' }) + (account?.exists ? account.reserveInc : 0);
+    const reserveBlocked = Boolean(account?.exists && spendableNative(account.native, account.reserve) + 1e-9 < reserveNeed);
+    const signLabel = !s.configured ? t('dex.xamanNotReady') : t('dex.sign');
+    const lines = [
+      token,
+      t('xapp.trustWhat'),
+      ...(issuer ? [`${t('xapp.trustIssuer')}: ${issuer}`] : []),
+      t('dex.reserveNote'),
+      t('xapp.feeLine'),
+      ...(ledger === 'xahau' ? [t('dex.netXahau')] : []),
+    ];
+    const trustAsset: Asset | null = limit?.currency && issuer ? { currency: limit.currency, issuer } : null;
+    return `<div class="dex-preview" role="region" aria-label="${escapeHtml(t('dex.preview'))}" data-trust-explain>
+      <h3>${escapeHtml(t('dex.preview'))}</h3>
+      <ul>${lines.map((l, i) => `<li style="overflow-wrap:anywhere"${i === 0 && trustAsset ? ' class="tok-line"' : ''}>${i === 0 && trustAsset ? assetIcon(trustAsset) : ''}${escapeHtml(l)}</li>`).join('')}</ul>
+      <button type="button" class="dex-sign" data-dex-sign style="min-height:44px;font-size:16px" ${signing || reserveBlocked || !(s.configured && s.account) ? 'disabled' : ''}>${escapeHtml(signLabel)}</button>
+      <button type="button" class="dex-mini" data-sign-cancel style="display:block;width:100%;margin-top:8px;min-height:44px;font-size:16px" ${signing ? 'disabled' : ''}>${escapeHtml(t('dex.cancel'))}</button>
+      ${signNote ? `<p class="dex-note" role="status">${signNote}</p>` : ''}
+    </div>`;
+  }
+
   function isCancelPreview(): boolean {
     return preview?.tx.TransactionType === 'OfferCancel';
   }
 
   function previewHtml(): string {
+    // AMM: one click signs straight in Xaman; only the status note (and a missing trust line) shows under the button.
+    if (preview?.direct) {
+      const trust = preview.trust && (!account || !hasLine(preview.trust)) ? preview.trust : null;
+      if (trust) {
+        const reserveN = account?.reserveInc && account.reserveInc > 0 ? account.reserveInc : 0.2;
+        return `<div class="dex-note trust-need" role="status"><p class="tok-line">${assetIcon(trust)}<span>${escapeHtml(t('dex.noTrust', { code: code(trust) }))}</span></p><p>${escapeHtml(t('dex.lineReserve', { n: fmt(reserveN), code: NATIVE[ledger] }))}</p><button type="button" class="dex-mini" data-trust-sign>${escapeHtml(t('dex.addLine', { code: code(trust) }))}</button></div>${signNote ? `<div class="dex-note" role="status">${signNote}</div>` : ''}`;
+      }
+      return signNote ? `<div class="dex-note" role="status">${signNote}</div>` : '';
+    }
+    if (!preview && slipFail && slipFail.tab === tab && (tab === 'swap' || (tab === 'trade' && orderType === 'market'))) return slipFailHtml();
     if (!preview) return signNote ? `<p class="dex-note" role="status">${signNote}</p>` : '';
-    if (preview.orderType === 'limit' || preview.orderType === 'market') return bareReview();
+    if (preview.orderType === 'limit' || preview.orderType === 'market') {
+      // xApp: Trade and Swap stop here first, with a plain-language review and its own confirm button.
+      if (xappActive() && preview.explain) return explainReview();
+      return bareReview();
+    }
+    if (xappActive() && isTrustAddPreview()) return trustAddReview();
     const s = xamanState();
     const blocked = preview.tx.TransactionType === 'Payment' && swapRiskBlocked();
     const trust = preview.trust && (!account || !hasLine(preview.trust)) ? preview.trust : null;
@@ -806,8 +895,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       <button type="button" class="dex-sign" data-trust-sign ${signing || !(s.configured && s.account && !reserveBlocked) ? 'disabled' : ''}>${escapeHtml(t('dex.addLine', { code: code(trust) }))}</button>`
       : `<button type="button" class="dex-sign" data-dex-sign ${signing || !(s.configured && s.account && !blocked && !reserveBlocked) ? 'disabled' : ''}>${escapeHtml(signLabel)}</button>`;
     return `<div class="dex-preview" role="region" aria-label="${escapeHtml(t('dex.preview'))}">
-      <h3>${escapeHtml(t('dex.preview'))}</h3>
-      ${isCancelPreview() ? `<p class="dex-note" data-cancel-sentence>${escapeHtml(preview.summary[0] ?? '')}</p>` : `<ul>${preview.summary.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`}
+      <h3 class="tok-line">${previewIcons()}<span>${escapeHtml(t('dex.preview'))}</span></h3>
+      ${isCancelPreview() ? `<p class="dex-note" data-cancel-sentence>${escapeHtml(preview.summary[0] ?? '')}</p>` : `<ul>${preview.summary.map((l) => `<li>${escapeHtml(xappActive() && l === t('xapp.oneSign') ? t('xapp.feeLine') : l)}</li>`).join('')}</ul>`}
       ${preview.warn.map((w) => `<p class="dex-warn">${escapeHtml(w)}</p>`).join('')}
       <details><summary>JSON</summary><pre>${escapeHtml(JSON.stringify(preview.tx, null, 2))}</pre></details>
       ${action}
@@ -822,7 +911,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function tokenPill(asset: Asset, selectName?: string, choices?: Asset[]): string {
     if (selectName && choices) {
       const opts = choices.map((a) => `<option value="${escapeHtml(assetKey(a))}"${assetKey(a) === assetKey(asset) ? ' selected' : ''}>${escapeHtml(code(a))}</option>`).join('');
-      return `<label class="token-pill"><select name="${selectName}">${opts}</select></label>`;
+      return `<label class="token-pill"><span class="swap-pill-icon" data-swap-icon="${selectName}" data-icon-key="${escapeHtml(assetKey(asset))}">${assetIcon(asset)}</span><select name="${selectName}">${opts}</select></label>`;
     }
     // Show the token icon only when a real image exists; otherwise just the symbol, like the Swap picker.
     return `<span class="token-pill">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}<span class="chev" aria-hidden="true">▾</span></span>`;
@@ -844,7 +933,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (!account?.exists) return { html: '', blocked: false };
     const missing = missingTrust(assets);
     if (!missing) return { html: '', blocked: false };
-    const html = `<div class="dex-note trust-need" role="status"><p>${escapeHtml(t('dex.noTrust', { code: code(missing) }))}</p><button type="button" class="dex-mini" data-trust-add="${escapeHtml(assetKey(missing))}">${escapeHtml(t('dex.addTrust'))}</button></div>`;
+    const html = `<div class="dex-note trust-need" role="status"><p class="tok-line">${assetIcon(missing)}<span>${escapeHtml(t('dex.noTrust', { code: code(missing) }))}</span></p><button type="button" class="dex-mini" data-trust-add="${escapeHtml(assetKey(missing))}">${escapeHtml(t('dex.addTrust'))}</button></div>`;
     return { html, blocked: true };
   }
 
@@ -855,7 +944,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const ref = side === 'buy' ? s.ask : s.bid;
     const priceCard = orderType === 'limit'
       ? `<div class="pay-card"><div class="pay-label">${escapeHtml(t('dex.price'))} (${escapeHtml(code(quote))} / ${escapeHtml(code(base))})</div><div class="pay-row"><input name="price" inputmode="decimal" autocomplete="off" value="${ref != null ? formatAmountInput(ref, 8) : ''}" /></div></div>`
-      : slipPicker();
+      : slipControlHtml();
     const gate = trustGate([base, quote]);
     return `<form class="trade-form" data-dex-form="trade" novalidate>
       ${gate.html}
@@ -949,17 +1038,137 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         <button type="button" class="flip-btn" data-swap-flip aria-label="${escapeHtml(t('dex.flip'))}">⇅</button>
         ${amountCard(t('dex.youReceive'), 'receive', to, balanceOf(to), '', 'to', list)}
       </div>
-      ${slipPicker()}
       <p class="dex-route" data-dex-quote></p>
-      <div class="trade-sum" data-dex-fees></div>
+      ${slipControlHtml()}
+      <div class="trade-sum swap-sum-card" data-swap-sum>
+        <div data-dex-fees></div>
+      </div>
       <button type="button" class="dex-sign-main" data-sign-main ${swapRiskBlocked() || gate.blocked || signing ? 'disabled' : ''}>${escapeHtml(t('dex.sign'))}</button>
       ${custodyNote()}
       ${previewHtml()}
     </form>`;
   }
 
+  /** Swap pills: the icon next to each select follows the selected token (change and flip). */
+  function paintSwapIcons(form: HTMLFormElement, from: Asset, to: Asset): void {
+    let changed = false;
+    for (const [name, asset] of [['from', from], ['to', to]] as const) {
+      const host = form.querySelector<HTMLElement>(`[data-swap-icon="${name}"]`);
+      if (!host || host.dataset.iconKey === assetKey(asset)) continue;
+      host.dataset.iconKey = assetKey(asset);
+      host.innerHTML = assetIcon(asset);
+      changed = true;
+    }
+    if (changed) hydrateAssetIcons(form);
+  }
+
+  /* ---------------- Swap slippage: Auto from the pool, or the user's own % ---------------- */
+
+  /** While the user types in the % field, the typed value (unclamped until blur). */
+  let swapSlipTyping: number | null = null;
+
+  function autoSwapSlipPct(form: HTMLFormElement | null): number {
+    const pair = form?.dataset.dexForm === 'trade' ? { from: quote, to: base } : swapSelection(form);
+    const { from, to } = pair;
+    ensureRankPools(() => {
+      if (readSwapSlipPref().mode !== 'auto') return;
+      const live = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
+      if (live) paintSwapQuote(live);
+      const trade = body.querySelector<HTMLFormElement>('[data-dex-form="trade"]');
+      if (trade && orderType === 'market') updateEstimate();
+    });
+    return adaptiveSlippagePct(from, to, NATIVE[ledger], ledger === 'xrpl' ? cachedRankPools() : null);
+  }
+
+  /** One clean slippage row for Swap and Market: label on the left, editable [ % ] box on the right. */
+  function slipControlHtml(): string {
+    const pref = readSwapSlipPref();
+    return `<div class="swap-slip" data-swap-slip-box>
+      <div class="swap-slip-row"><span>${escapeHtml(t('dex.slippage'))}</span><label class="swap-slip-field"><input name="swapSlip" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="${escapeHtml(t('dex.slippage'))}" value="${pref.mode === 'custom' ? slipPctText(pref.pct) : ''}" /><span aria-hidden="true">%</span></label></div>
+      <p class="swap-slip-warn" data-slip-warn role="status" hidden></p>
+    </div>`;
+  }
+
+  /** Active Swap slippage in percent: Auto from in-memory pool data, or the custom choice. */
+  function swapSlipPct(form: HTMLFormElement | null): number {
+    if (swapSlipTyping != null) return clampSlippagePct(swapSlipTyping);
+    const pref = readSwapSlipPref();
+    if (pref.mode === 'custom') return pref.pct;
+    return autoSwapSlipPct(form);
+  }
+
+  function paintSwapSlip(form: HTMLFormElement): void {
+    const box = form.querySelector<HTMLElement>('[data-swap-slip-box]');
+    if (!box) return;
+    const pct = swapSlipPct(form);
+    const input = box.querySelector<HTMLInputElement>('[name="swapSlip"]');
+    if (input && document.activeElement !== input) input.value = slipPctText(pct);
+    const warn = box.querySelector<HTMLElement>('[data-slip-warn]');
+    if (warn) {
+      const level = slippageWarning(pct);
+      warn.hidden = level === 'none';
+      warn.classList.toggle('is-strong', level === 'veryHigh');
+      warn.textContent = level === 'veryHigh' ? t('dex.slipVeryHigh') : level === 'high' ? t('dex.slipHigh') : '';
+    }
+  }
+
+  /** Repaints the live summary of a Swap or Market form after its slippage changed. */
+  function repaintSlipForm(form: HTMLFormElement | null): void {
+    if (!form) return;
+    if (form.dataset.dexForm === 'trade') updateEstimate();
+    else paintSwapQuote(form);
+  }
+
+  /** Sets the slippage (custom %) or switches back to Auto, then repaints the summary live. */
+  function setSwapSlip(mode: 'auto' | 'custom', pct = NaN): void {
+    swapSlipTyping = null;
+    rememberSwapSlipPref(mode === 'auto' ? { mode: 'auto', pct: NaN } : { mode: 'custom', pct: clampSlippagePct(pct) });
+    const form = body.querySelector<HTMLFormElement>('[data-dex-form="swap"], [data-dex-form="trade"]');
+    if (!form) return;
+    const input = form.querySelector<HTMLInputElement>('[name="swapSlip"]');
+    if (input) input.value = slipPctText(swapSlipPct(form));
+    repaintSlipForm(form);
+  }
+
+  function onSwapSlipInput(input: HTMLInputElement): void {
+    const form = input.form;
+    if (!form) return;
+    const typed = parseSlippageInput(input.value);
+    if (!input.value.trim()) {
+      // Cleared field: back to Auto (adaptive from the pool).
+      swapSlipTyping = null;
+      rememberSwapSlipPref({ mode: 'auto', pct: NaN });
+      repaintSlipForm(form);
+      return;
+    }
+    if (typed == null || !(typed > 0)) {
+      // Half-typed (e.g. "0,"): keep showing the last value's numbers, but do not store anything yet.
+      swapSlipTyping = null;
+      repaintSlipForm(form);
+      return;
+    }
+    swapSlipTyping = typed;
+    rememberSwapSlipPref({ mode: 'custom', pct: clampSlippagePct(typed) });
+    repaintSlipForm(form);
+  }
+
+  function onSwapSlipBlur(input: HTMLInputElement): void {
+    swapSlipTyping = null;
+    const typed = parseSlippageInput(input.value);
+    const form = input.form;
+    // Leaving the field unchanged (e.g. just tapping it in Auto) keeps the current mode.
+    const shown = slipPctText(swapSlipPct(form));
+    if (!input.value.trim()) rememberSwapSlipPref({ mode: 'auto', pct: NaN });
+    else if (typed != null && typed > 0 && slipPctText(clampSlippagePct(typed)) !== shown) rememberSwapSlipPref({ mode: 'custom', pct: clampSlippagePct(typed) });
+    if (form) {
+      input.value = slipPctText(swapSlipPct(form));
+      repaintSlipForm(form);
+    }
+  }
+
   function paintSwapQuote(form: HTMLFormElement): void {
     const { from, to } = swapSelection(form);
+    paintSwapIcons(form, from, to);
     const payEl = form.querySelector<HTMLInputElement>('[name="pay"]');
     const receiveEl = form.querySelector<HTMLInputElement>('[name="receive"]');
     if (payEl) normalizeDecimalInput(payEl);
@@ -994,7 +1203,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const fill = size > 0 && book ? estimateFill(book, payingBase ? 'sell' : 'buy', size) : null;
       const impact = fill?.avgPrice && fill.avgPrice > 0 ? priceImpactPct(unit, fill.avgPrice) : 0;
       rows.push(line(t('dex.impact'), `${impact.toFixed(2)}%`));
+      const got = num(receiveEl);
+      const min = minimumReceived(got, swapSlipPct(form));
+      rows.push(line(t('dex.minReceived'), min > 0 ? `${fmt(min)} ${code(to)}` : '—'));
     }
+    paintSwapSlip(form);
     const feesEl = form.querySelector<HTMLElement>('[data-dex-fees]');
     if (feesEl) feesEl.innerHTML = rows.join('');
     const button = form.querySelector<HTMLButtonElement>('[data-dex-swap]');
@@ -1011,31 +1224,165 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     paintSwapQuote(form);
   }
 
+  let ammSide: 'deposit' | 'withdraw' = 'deposit';
+  let ammAssets: AmmAssetMode = 'both';
+
+  function ammLp(): number {
+    if (!amm || !account) return 0;
+    return account.lines.find((l) => l.issuer === amm!.account && l.currency === amm!.lpCurrency)?.value ?? 0;
+  }
+
+  function ammSpend(a: Asset): number {
+    return spendableOf(a) ?? 0;
+  }
+
+  /** Deposit maximum for the current asset mode, per side. */
+  function ammDepositMax(): { a: number; b: number } {
+    if (!amm) return { a: 0, b: 0 };
+    if (ammAssets === 'both') {
+      const m = dualDepositMax(ammSpend(base), ammSpend(quote), amm.reserveA, amm.reserveB);
+      return { a: floorAmount(m.a, isNative(base, ledger)), b: floorAmount(m.b, isNative(quote, ledger)) };
+    }
+    if (ammAssets === 'base') return { a: floorAmount(ammSpend(base), isNative(base, ledger)), b: 0 };
+    return { a: 0, b: floorAmount(ammSpend(quote), isNative(quote, ledger)) };
+  }
+
+  function ammAssetCard(side: 'a' | 'b', asset: Asset, active: boolean): string {
+    const bal = balanceOf(asset);
+    const issuer = asset.issuer ? `<span class="amm-issuer dex-muted">${escapeHtml(short(asset.issuer))}</span>` : '';
+    return `<div class="amm-card pay-card${active ? '' : ' is-dim'}" data-amm-card="${side}">
+      <div class="pay-row"><input name="${side}" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="${escapeHtml(code(asset))}"${active ? '' : ' disabled'} /><span class="token-pill">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}</span></div>
+      <div class="amm-card-foot">${issuer}<span class="pay-bal">${escapeHtml(t('dex.balance'))}: ${bal == null ? '—' : fmt(bal)}</span></div>
+    </div>`;
+  }
+
+  function ammSliderRow(kind: 'dep' | 'wd'): string {
+    const quick = kind === 'dep'
+      ? `<button type="button" class="amm-quick is-max" data-amm-max>${escapeHtml(t('amm.max'))}</button>`
+      : `<span class="amm-quick-group">${[25, 50, 100].map((n) => `<button type="button" class="amm-quick${n === 100 ? ' is-max' : ''}" data-lp-pct="${n}">${n}%</button>`).join('')}</span>`;
+    return `<div class="amm-slider-row">
+      <div class="amm-slider-head"><span><span data-amm-pct-label>0</span>%</span>${quick}</div>
+      <input type="range" min="0" max="100" step="1" value="0" class="amm-slider" name="pct" data-amm-slider="${kind}" aria-label="%" />
+    </div>`;
+  }
+
+  function ammPoolCard(): string {
+    if (!amm) return '';
+    const price = amm.reserveA > 0 ? amm.reserveB / amm.reserveA : 0;
+    const lp = ammLp();
+    const share = amm.lpSupply > 0 ? lp / amm.lpSupply : 0;
+    const ib = assetIcon(base);
+    const iq = assetIcon(quote);
+    return `<section class="amm-pool-card" aria-label="${escapeHtml(t('dex.pool'))}">
+      <div class="amm-pool-card-head"><span class="amm-icons">${ib}${iq}</span><strong>${escapeHtml(code(base))} / ${escapeHtml(code(quote))}</strong></div>
+      <dl class="dex-dl">
+        <dt>${escapeHtml(t('dex.pool'))}</dt><dd><span class="tok-amt">${ib}${fmt(amm.reserveA)} ${escapeHtml(code(base))}</span> + <span class="tok-amt">${iq}${fmt(amm.reserveB)} ${escapeHtml(code(quote))}</span></dd>
+        <dt>${escapeHtml(t('dex.price'))}</dt><dd><span class="tok-amt">${iq}${fmt(price)} ${escapeHtml(code(quote))}</span> / ${escapeHtml(code(base))}</dd>
+        <dt>${escapeHtml(t('dex.fee'))}</dt><dd>${amm.fee.toFixed(3)}%</dd>
+        <dt>LP</dt><dd><span class="tok-amt"><span class="amm-icons">${ib}${iq}</span>${fmt(lp)} (${(share * 100).toFixed(4)}%)</span></dd>
+      </dl>
+    </section>`;
+  }
+
   function ammHtml(): string {
     if (ledger !== 'xrpl') return `<p class="dex-muted">${escapeHtml(t('dex.noAmmXahau'))}</p>`;
     if (!amm && !ammErr) return `<p class="dex-muted">${escapeHtml(t('dex.loading'))}</p>`;
     if (!amm) return `<p class="dex-muted">${escapeHtml(ammErr)}</p>`;
-    const price = amm.reserveA > 0 ? amm.reserveB / amm.reserveA : 0;
-    const lp = account?.lines.find((l) => l.issuer === amm!.account && l.currency === amm!.lpCurrency)?.value ?? 0;
-    const share = amm.lpSupply > 0 ? lp / amm.lpSupply : 0;
-    return `<dl class="dex-dl">
-      <dt>${escapeHtml(t('dex.pool'))}</dt><dd>${fmt(amm.reserveA)} ${escapeHtml(code(base))} + ${fmt(amm.reserveB)} ${escapeHtml(code(quote))}</dd>
-      <dt>${escapeHtml(t('dex.price'))}</dt><dd>${fmt(price)} ${escapeHtml(code(quote))}</dd>
-      <dt>${escapeHtml(t('dex.fee'))}</dt><dd>${amm.fee.toFixed(3)}%</dd>
-      <dt>LP</dt><dd>${fmt(lp)} (${(share * 100).toFixed(4)}%)</dd>
-    </dl>
-    <form class="dex-form" data-dex-form="amm-deposit" novalidate>
-      <h3>${escapeHtml(t('dex.deposit'))}</h3>
-      <label>${escapeHtml(code(base))} <input name="a" inputmode="decimal" autocomplete="off" /></label>
-      <label>${escapeHtml(code(quote))} <input name="b" inputmode="decimal" autocomplete="off" placeholder="${escapeHtml(t('dex.autoRatio'))}" /></label>
-      <button type="submit" class="dex-go">${escapeHtml(t('xapp.reviewTx'))}</button>
-    </form>
-    <form class="dex-form" data-dex-form="amm-withdraw" novalidate>
-      <h3>${escapeHtml(t('dex.withdraw'))}</h3>
-      <label>LP <input name="lp" inputmode="decimal" autocomplete="off" placeholder="${escapeHtml(t('dex.allLp'))}" /></label>
-      <div class="pay-chips">${[25, 50, 100].map((n) => `<button type="button" data-lp-pct="${n}" class="${n === 100 ? 'is-max' : ''}">${n}%</button>`).join('')}</div>
-      <button type="submit" class="dex-go">${escapeHtml(t('xapp.reviewTx'))}</button>
-    </form>${previewHtml()}`;
+    const tab = (id: 'deposit' | 'withdraw', label: string) => `<button type="button" role="tab" data-amm-side="${id}" class="${ammSide === id ? 'is-on' : ''}" aria-selected="${ammSide === id ? 'true' : 'false'}">${escapeHtml(label)}</button>`;
+    const head = `<div class="amm-mode-tabs" role="tablist">${tab('deposit', t('dex.deposit'))}${tab('withdraw', t('dex.withdraw'))}</div>`;
+    let form = '';
+    if (ammSide === 'deposit') {
+      const gate = trustGate(ammAssets === 'both' ? [base, quote] : [ammAssets === 'base' ? base : quote]);
+      const pill = (id: AmmAssetMode, icons: string, label: string) => `<button type="button" role="tab" data-amm-assets="${id}" class="${ammAssets === id ? 'is-on' : ''}" aria-selected="${ammAssets === id ? 'true' : 'false'}" aria-label="${escapeHtml(label)}">${icons}<span>${escapeHtml(label)}</span></button>`;
+      const ib = tokenIcon(base.currency, base.issuer ?? '');
+      const iq = tokenIcon(quote.currency, quote.issuer ?? '');
+      const both = `${code(base)} / ${code(quote)}`;
+      form = `<form class="amm-form" data-dex-form="amm-deposit" novalidate>
+      ${gate.html}
+      <div class="amm-asset-tabs" role="tablist">
+        ${pill('both', `<span class="amm-icons">${ib}${iq}</span>`, both)}
+        ${pill('base', `<span class="amm-icons">${ib}</span>`, code(base))}
+        ${pill('quote', `<span class="amm-icons">${iq}</span>`, code(quote))}
+      </div>
+      ${ammSliderRow('dep')}
+      <div class="amm-cards">
+        ${ammAssetCard('a', base, ammAssets !== 'quote')}
+        ${ammAssetCard('b', quote, ammAssets !== 'base')}
+      </div>
+      <p class="amm-note dex-muted">${escapeHtml(t('dex.ammNote'))}${ammAssets === 'both' ? '' : ` ${escapeHtml(t('amm.singleFee'))}`} ${escapeHtml(t('xapp.feeLine'))}</p>
+      <button type="submit" class="dex-sign-main amm-go" data-amm-go ${gate.blocked || signing ? 'disabled' : ''}>${escapeHtml(t('xapp.deposit'))}</button>
+      ${previewHtml()}
+    </form>`;
+    } else {
+      const lp = ammLp();
+      const share = amm.lpSupply > 0 ? lp / amm.lpSupply : 0;
+      form = `<form class="amm-form" data-dex-form="amm-withdraw" novalidate>
+      ${ammSliderRow('wd')}
+      <div class="amm-cards">
+        <div class="amm-card pay-card" data-amm-card="lp">
+          <div class="pay-row"><input name="lp" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="LP" /><span class="token-pill amm-lp-pill"><span class="amm-icons">${assetIcon(base)}${assetIcon(quote)}</span>LP</span></div>
+          <div class="amm-card-foot"><span class="dex-muted">${escapeHtml(t('amm.share'))}: ${(share * 100).toFixed(4)}%</span><span class="pay-bal">${escapeHtml(t('amm.lpBalance'))}: ${fmt(lp)}</span></div>
+        </div>
+        <div class="amm-card pay-card amm-receive" data-amm-card="receive">
+          <div class="amm-receive-label dex-muted">${escapeHtml(t('amm.receive'))}</div>
+          <div class="amm-receive-row"><span class="token-pill">${tokenIcon(base.currency, base.issuer ?? '')}${escapeHtml(code(base))}</span><strong data-amm-recv="a">0</strong></div>
+          <div class="amm-receive-row"><span class="token-pill">${tokenIcon(quote.currency, quote.issuer ?? '')}${escapeHtml(code(quote))}</span><strong data-amm-recv="b">0</strong></div>
+        </div>
+      </div>
+      <p class="amm-note dex-muted">${escapeHtml(t('amm.withdrawNote'))} ${escapeHtml(t('xapp.feeLine'))}</p>
+      <button type="submit" class="dex-sign-main amm-go" ${signing ? 'disabled' : ''}>${escapeHtml(t('xapp.withdraw'))}</button>
+      ${previewHtml()}
+    </form>`;
+    }
+    return `<div class="amm-panel">${head}${form}${ammPoolCard()}</div>`;
+  }
+
+  /** Repaint slider fill, percent label and (withdraw) the estimated payout without re-rendering the form. */
+  function paintAmmLive(form: HTMLFormElement): void {
+    const kind = form.dataset.dexForm;
+    const slider = form.querySelector<HTMLInputElement>('[data-amm-slider]');
+    let pct = 0;
+    if (kind === 'amm-deposit') {
+      const max = ammDepositMax();
+      const a = num(form.querySelector('[name="a"]'));
+      const b = num(form.querySelector('[name="b"]'));
+      pct = ammAssets === 'quote' ? pctOf(b, max.b) : pctOf(a, max.a);
+    } else if (kind === 'amm-withdraw' && amm) {
+      const lp = num(form.querySelector('[name="lp"]'));
+      const held = lpHeld();
+      pct = pctOf(lp, held);
+      const eff = form.dataset.withdrawAll === '1' ? held : lp;
+      const est = withdrawEstimate(eff, amm.lpSupply, amm.reserveA, amm.reserveB);
+      const ra = form.querySelector<HTMLElement>('[data-amm-recv="a"]');
+      const rb = form.querySelector<HTMLElement>('[data-amm-recv="b"]');
+      if (ra) ra.textContent = fmt(est.a);
+      if (rb) rb.textContent = fmt(est.b);
+    }
+    if (slider && document.activeElement !== slider) slider.value = String(pct);
+    if (slider) slider.style.setProperty('--amm-fill', `${slider.value}%`);
+    const label = form.querySelector<HTMLElement>('[data-amm-pct-label]');
+    if (label && slider) label.textContent = slider.value;
+  }
+
+  function applyAmmDepositPct(form: HTMLFormElement, pct: number): void {
+    const max = ammDepositMax();
+    const aEl = form.querySelector<HTMLInputElement>('[name="a"]');
+    const bEl = form.querySelector<HTMLInputElement>('[name="b"]');
+    const f = Math.max(0, Math.min(100, pct)) / 100;
+    const put = (el: HTMLInputElement | null, v: number): void => {
+      if (el && !el.disabled) el.value = v > 0 ? formatAmountInput(v, 8) : '';
+    };
+    if (ammAssets !== 'quote') put(aEl, floorAmount(max.a * f, isNative(base, ledger)));
+    if (ammAssets !== 'base') put(bEl, floorAmount(max.b * f, isNative(quote, ledger)));
+  }
+
+  function applyAmmWithdrawPct(form: HTMLFormElement, pct: number): void {
+    const input = form.querySelector<HTMLInputElement>('[name="lp"]');
+    if (!input) return;
+    const held = lpHeld();
+    input.value = pct > 0 ? formatAmountInput((held * pct) / 100, 8) : '';
+    if (pct >= 100 && held > 0) form.dataset.withdrawAll = '1';
+    else delete form.dataset.withdrawAll;
   }
 
   let historyHtml = '';
@@ -1257,9 +1604,24 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function tokenIcon(token: string, issuer: string): string {
-    if (!issuer) return assetIconHtml('dex', NATIVE[ledger], token);
-    const quote = NATIVE[ledger] === 'XAH' ? 'XAH' : 'XRP';
-    return assetIconHtml('dex', `gt:${ledger}:${encodeXrplCurrency(token)}.${issuer}_${quote}`, token);
+    const label = issuer ? decodeXrplCurrency(token) : NATIVE[ledger];
+    return assetIconHtml('dex', ledgerTokenIconId(ledger, token, issuer || null), label);
+  }
+
+  function assetIcon(asset: Asset): string {
+    return tokenIcon(asset.currency, isNative(asset, ledger) ? '' : asset.issuer ?? '');
+  }
+
+  /** Icons of the assets a transaction preview touches (pair tokens, deduped). */
+  function previewIcons(): string {
+    const seen = new Set<string>();
+    const list = (preview?.watch ?? [base, quote]).filter((a) => {
+      const key = isNative(a, ledger) ? NATIVE[ledger] : assetKey(a);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    return list.length ? `<span class="amm-icons">${list.slice(0, 2).map(assetIcon).join('')}</span>` : '';
   }
 
   function groupSummary(group: OrderGroup): string {
@@ -1615,8 +1977,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         amount: line.value,
         price,
         xrp: price != null ? line.value * price : null,
-        pnl: hit ? hit.realizedXrp + hit.unrealizedXrp : null,
-        roi: hit?.roiPct ?? null,
+        // Holdings card shows only the open position. Realized profit has its own tab.
+        pnl: hit && price != null ? hit.unrealizedXrp : null,
+        roi: hit && price != null && hit.basisPerUnit != null && hit.basisQty * hit.basisPerUnit > 1e-9
+          ? (hit.unrealizedXrp / (hit.basisQty * hit.basisPerUnit)) * 100
+          : null,
       });
     }
     const isNativeRow = (row: Row) => isNativeCode(row.currency, row.issuer, native) || isNativeCode(row.name, row.issuer, native);
@@ -1641,8 +2006,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const worth = row.xrp == null ? '—' : `<span class="hold-worth">${fmt(row.xrp)}</span> ${native}`;
       const pnlText = row.pnl == null ? '—' : `${row.pnl >= 0 ? '+' : ''}${fmt(row.pnl)} ${native}`;
       const roiText = row.roi == null ? '' : `${row.roi >= 0 ? '+' : ''}${row.roi.toFixed(1)}%`;
-      const quote = native === 'XAH' ? 'XAH' : 'XRP';
-      const iconId = row.issuer ? `gt:${ledger}:${encodeXrplCurrency(row.name)}.${row.issuer}_${quote}` : native;
+      const iconId = ledgerTokenIconId(ledger, row.name, row.issuer || null);
       return `<article class="hold-card">
         ${assetIconHtml('dex', iconId, row.name)}
         <div class="hold-main">
@@ -1694,6 +2058,162 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     </section>`;
   }
 
+  /* ---------------- Activity → AMM pools: every LP position of the account ---------------- */
+
+  /** Pool behind an AMM account, resolved once per session (`${ledger}:${ammAccount}`). null = amm_info failed. */
+  const lpPoolCache = new Map<string, LpPoolInfo | null>();
+  const lpPoolPending = new Set<string>();
+  const lpPoolQueue: { key: string; net: string; account: string }[] = [];
+  let lpPoolActive = 0;
+  const LP_POOL_CONCURRENCY = 8;
+  let lpPoolRenderTimer = 0;
+
+  function lpPoolKey(ammAccount: string): string {
+    return `${ledger}:${ammAccount}`;
+  }
+
+  /** The pool open on the chart, when it is this LP line's AMM account (instant, no request). */
+  function activeAmmPoolFor(ammAccount: string): LpPoolInfo | null {
+    if (!amm || !amm.account || amm.account !== ammAccount) return null;
+    const side = (a: Asset): PoolAsset => (isNative(a, ledger) ? { currency: NATIVE[ledger] } : { currency: a.currency, issuer: a.issuer });
+    return { assets: [side(base), side(quote)], lpSupply: amm.lpSupply > 0 ? amm.lpSupply : null };
+  }
+
+  function knownLpPool(ammAccount: string): LpPoolInfo | null | undefined {
+    const active = activeAmmPoolFor(ammAccount);
+    if (active) return active;
+    return lpPoolCache.get(lpPoolKey(ammAccount));
+  }
+
+  function scheduleLpPoolRender(): void {
+    if (lpPoolRenderTimer) return;
+    lpPoolRenderTimer = window.setTimeout(() => {
+      lpPoolRenderTimer = 0;
+      if (tab === 'account' && acctTab === 'pools' && !formFieldFocused()) render();
+    }, 60);
+  }
+
+  function pumpLpPoolQueue(): void {
+    while (lpPoolActive < LP_POOL_CONCURRENCY && lpPoolQueue.length) {
+      const job = lpPoolQueue.shift()!;
+      const net = getDexNetwork(job.net);
+      if (!net) {
+        lpPoolPending.delete(job.key);
+        continue;
+      }
+      lpPoolActive += 1;
+      void ledgerRpc<Record<string, unknown>>(net, 'amm_info', { amm_account: job.account, ledger_index: 'validated' })
+        .then((res) => {
+          lpPoolCache.set(job.key, lpPoolFromAmmInfo(res, job.net === 'xahau' ? 'XAH' : 'XRP'));
+        })
+        .catch(() => {
+          lpPoolCache.set(job.key, null);
+        })
+        .finally(() => {
+          lpPoolActive -= 1;
+          lpPoolPending.delete(job.key);
+          scheduleLpPoolRender();
+          pumpLpPoolQueue();
+        });
+    }
+  }
+
+  /** Background amm_info for LP lines not resolved yet; only while the AMM pools tab is open. */
+  function resolveLpPools(lines: { issuer?: string }[]): void {
+    if (tab !== 'account' || acctTab !== 'pools') return;
+    for (const line of lines) {
+      const acct = line.issuer ?? '';
+      if (!acct || knownLpPool(acct) !== undefined) continue;
+      const key = lpPoolKey(acct);
+      if (lpPoolPending.has(key)) continue;
+      lpPoolPending.add(key);
+      lpPoolQueue.push({ key, net: ledger, account: acct });
+    }
+    pumpLpPoolQueue();
+  }
+
+  function accountPoolsHtml(): string {
+    if (!account) return '';
+    const lps = accountAmmLpLines(account.lines);
+    if (!lps.length) return `<p class="dex-muted">${escapeHtml(t('acct.noPools'))}</p>`;
+    resolveLpPools(lps);
+    const rows = lps.map((line) => {
+      const acct = line.issuer ?? '';
+      const info = knownLpPool(acct);
+      const pool = info ?? null;
+      let icons = '<span class="amm-icons acct-lp-ph" aria-hidden="true">LP</span>';
+      let name = `${escapeHtml(t('acct.pools'))} · ${escapeHtml(short(acct))}`;
+      if (pool) {
+        const [a, b] = pool.assets;
+        icons = `<span class="amm-icons">${assetIcon(a)}${assetIcon(b)}</span>`;
+        name = `${escapeHtml(code(a))} / ${escapeHtml(code(b))}`;
+      }
+      const share = pool ? formatLpShare(lpSharePct(line.value, pool.lpSupply)) : '';
+      const shareHtml = share ? ` <span class="dex-muted acct-lp-share">(${escapeHtml(t('amm.share'))} ${escapeHtml(share)})</span>` : '';
+      const openLabel = pool ? `${code(pool.assets[0])} / ${code(pool.assets[1])}` : short(acct);
+      return `<button type="button" class="acct-lp-row" data-acct-pool="${escapeHtml(acct)}" data-acct-pool-pair="${escapeHtml(lpPoolPairId(ledger, acct))}" aria-label="${escapeHtml(`${t('acct.pools')}: ${openLabel}`)}">
+        ${icons}
+        <span class="acct-lp-main">
+          <strong class="acct-lp-name">${name}</strong>
+          <span class="dex-muted acct-lp-addr">${escapeHtml(short(acct))}</span>
+        </span>
+        <span class="acct-lp-bal"><strong>${fmt(line.value)}</strong> LP${shareHtml}</span>
+        <span class="acct-lp-go" aria-hidden="true">›</span>
+      </button>`;
+    }).join('');
+    return `<div class="acct-lp-list" data-acct-pools>${rows}</div>`;
+  }
+
+  /** Open the LP position's pair and the Handel → AMM tab, so the user can deposit or withdraw right away. */
+  function openLpPool(ammAccount: string, pairId: string): void {
+    const ref = ammAccount && pairId ? lookupDexPair(pairId) : undefined;
+    if (!ref) return;
+    if (document.documentElement.classList.contains('xapp')) {
+      document.querySelector<HTMLButtonElement>('#xapp-tabs [data-xapp-panel="trade"]')?.click();
+    } else {
+      document.querySelector<HTMLButtonElement>('#mobile-nav [data-dock="market"]')?.click();
+      document.querySelector<HTMLButtonElement>('#side-tab-trade')?.click();
+    }
+    tab = 'amm';
+    rememberDexTab(tab);
+    invalidatePreview();
+    // The xApp Trade panel (and the phone Market dock) selects the Trade sub-tab while handling the click;
+    // re-select AMM once that click has settled, the same way the AMM pools list opens a pool.
+    window.setTimeout(() => {
+      const ammTab = root.querySelector<HTMLButtonElement>('[data-dex-tab="amm"]');
+      if (ammTab && !ammTab.hidden && tab !== 'amm') ammTab.click();
+      else if (tab === 'amm' && !amm && !ammErr && ledger === 'xrpl') void loadAmm().then(render);
+    }, 0);
+    if (pair?.id === ref.id && ledger === 'xrpl') {
+      // Already on this pair: setPair would do nothing, so load the pool here.
+      render();
+      void loadAmm().then(render);
+      void loadAccount().then(render);
+      return;
+    }
+    // setPair resolves the amm: id through amm_info and reloads the pool once the AMM tab is active.
+    document.dispatchEvent(new CustomEvent('opencharts:open-pair', { detail: ref.id }));
+    if (pair?.id !== ref.id) {
+      pair = ref;
+      ledger = 'xrpl';
+      amm = null;
+      ammErr = '';
+      pairSeq += 1;
+      const seq = pairSeq;
+      void resolveAssets(ref)
+        .then((assets) => {
+          if (seq !== pairSeq) return;
+          base = assets.base;
+          quote = assets.quote;
+          paintPair();
+          return loadAmm();
+        })
+        .then(() => { if (seq === pairSeq) render(); })
+        .catch(() => render());
+    }
+    render();
+  }
+
   function accountHtml(): string {
     const addr = watchAddress();
     const top = `<form class="dex-form dex-watch" data-dex-form="watch" novalidate>
@@ -1710,20 +2230,15 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (!account.exists) return `${top}<p class="dex-muted">${escapeHtml(t('dex.notActivated'))}</p>`;
     const need = [base, quote].filter((a) => !hasLine(a));
     const addLine = need
-      .map((a) => `<button type="button" class="dex-mini" data-trust-add="${escapeHtml(assetKey(a))}">${escapeHtml(t('dex.addLine', { code: code(a) }))}</button>`)
+      .map((a) => `<button type="button" class="dex-mini tok-btn" data-trust-add="${escapeHtml(assetKey(a))}">${assetIcon(a)}${escapeHtml(t('dex.addLine', { code: code(a) }))}</button>`)
       .join(' ');
-    const lp = amm
-      ? account.lines.find((l) => l.issuer === amm!.account && l.currency === amm!.lpCurrency)
-      : account.lines.find((l) => l.currency.length > 12);
     let section = '';
     if (acctTab === 'tokens') {
       section = `${addLine ? `<p>${addLine}</p>` : ''}${holdingsTable()}`;
     } else if (acctTab === 'pnl') {
       section = '<div id="acct-pnl-slot"></div>';
     } else if (acctTab === 'pools') {
-      section = lp
-        ? `<p>${escapeHtml(decodeXrplCurrency(lp.currency))} <strong>${fmt(lp.value)}</strong> <span class="dex-muted">${escapeHtml(short(lp.issuer ?? ''))}</span></p>`
-        : `<p class="dex-muted">${escapeHtml(t('acct.noPools'))}</p>`;
+      section = accountPoolsHtml();
     } else if (acctTab === 'orders') {
       section = `<div data-dex-offers>${ordersSection()}</div>`;
     } else {
@@ -1779,11 +2294,17 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+  function historyIcons(h: HistoryRow): string {
+    const tokens = (h.tokens ?? []).slice(0, 2);
+    if (!tokens.length) return '';
+    return `<span class="amm-icons hist-icons">${tokens.map((a) => tokenIcon(a.currency, a.issuer ?? '')).join('')}</span>`;
+  }
+
   function historyTable(rows: HistoryRow[]): string {
     if (!rows.length) return `<p class="dex-muted">${escapeHtml(t('dex.none'))}</p>`;
     return `<table class="dex-table"><tbody>${rows
       .map(
-        (h) => `<tr><td>${escapeHtml(h.type)}<br><span class="dex-muted">${h.time ? new Date(h.time * 1000).toLocaleString() : ''}</span></td><td>${escapeHtml(h.summary)}</td><td class="${h.result === 'tesSUCCESS' ? 'ok' : 'bad'}"><a href="${explorerTxUrl(ledger, h.hash)}" target="_blank" rel="noopener noreferrer">${escapeHtml(h.result === 'tesSUCCESS' ? '✓' : h.result)}</a></td></tr>`,
+        (h) => `<tr><td>${escapeHtml(h.type)}<br><span class="dex-muted">${h.time ? new Date(h.time * 1000).toLocaleString() : ''}</span></td><td><span class="hist-sum tok-line">${historyIcons(h)}<span>${escapeHtml(h.summary)}</span></span></td><td class="${h.result === 'tesSUCCESS' ? 'ok' : 'bad'}"><a href="${explorerTxUrl(ledger, h.hash)}" target="_blank" rel="noopener noreferrer">${escapeHtml(h.result === 'tesSUCCESS' ? '✓' : h.result)}</a></td></tr>`,
       )
       .join('')}</tbody></table>`;
   }
@@ -1896,7 +2417,14 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const swapForm = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
       if (swapForm) paintSwapQuote(swapForm);
     }
-    if (tab === 'account' || tab === 'trade') hydrateAssetIcons(body);
+    hydrateAssetIcons(body);
+    if (tab === 'amm') {
+      const f = body.querySelector<HTMLFormElement>('[data-dex-form="amm-deposit"], [data-dex-form="amm-withdraw"]');
+      if (f) {
+        f.querySelectorAll<HTMLInputElement>('.amm-card input:disabled').forEach((el) => { el.value = ''; });
+        paintAmmLive(f);
+      }
+    }
     parkPnl(tab === 'account' && acctTab === 'pnl' ? body.querySelector<HTMLElement>('#acct-pnl-slot') : null);
   }
 
@@ -2013,8 +2541,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const line = (label: string, value: string) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
       if (price && price > 0) rows.push(line(t('dex.rate'), `1 ${code(base)} = ${fmt(price, 8)} ${code(quote)}`));
       if (market && market > 0 && price && price > 0) rows.push(line(t('dex.impact'), `${priceImpactPct(market, price).toFixed(2)}%`));
+      const recvNow = num(recvEl);
+      const min = minimumReceived(recvNow, swapSlipPct(form));
+      const recvAsset = side === 'buy' ? base : quote;
+      rows.push(line(t('dex.minReceived'), min > 0 ? `${fmt(min)} ${code(recvAsset)}` : '—'));
       sum.innerHTML = rows.join('');
     }
+    paintSwapSlip(form);
     if (!(size > 0) || !out) return;
     const fill = book ? estimateFill(book, side, size) : null;
     out.textContent = fill
@@ -2046,7 +2579,9 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     body.querySelector('.dex-preview')?.remove();
   }
 
-  function setPreview(tx: TxJson, summary: string[], warn: string[] = [], orderType: SwapOrderType | 'amm' | 'other' = 'other', trustTokens?: Asset[], signLine = ''): void {
+  function setPreview(tx: TxJson, summary: string[], warn: string[] = [], orderType: SwapOrderType | 'amm' | 'other' = 'other', trustTokens?: Asset[], signLine = '', explain?: string[]): void {
+    slipFail = null;
+    slipWatchSeq += 1;
     signGen += 1;
     signing = false;
     void cancelPendingXamanSign();
@@ -2054,7 +2589,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const watch = trustTokens ?? [base, quote];
     const trust = needsLine ? missingTrust(watch) : null;
     if (ledger === 'xahau' && tx.TransactionType !== 'OfferCancel') summary.push(t('dex.netXahau'));
-    preview = { tx, summary, warn, orderType, trust, watch, signLine };
+    preview = { tx, summary, warn, orderType, trust, watch, signLine, explain };
     signNote = '';
     render();
     if (tx.TransactionType === 'TrustSet') {
@@ -2110,42 +2645,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return null;
   }
 
-  function previewBookLimit(form: HTMLFormElement): void {
-    const addr = requireAccount();
-    if (!addr || !bookPick) {
-      signNote = escapeHtml('Pick a price in the book.');
-      render();
-      return;
-    }
-    if (unreadableAmount(form, ['size'])) {
-      signNote = escapeHtml(t('dex.badAmount'));
-      render();
-      return;
-    }
-    const size = num(form.querySelector('[name="size"]'));
-    try {
-      const tx = buildOffer({ ledger, account: addr, side: bookPick.side, base, quote, size, price: bookPick.price, type: 'limit' });
-      const verb = bookPick.side === 'buy' ? t('dex.buy') : t('dex.sell');
-      setPreview(
-        tx,
-        [
-          `${verb} ${fmt(size)} ${code(base)} limit`,
-          `${t('dex.price')}: ${fmt(bookPick.price, 8)} ${code(quote)}`,
-          t('xapp.oneSign'),
-        ],
-        [],
-        'limit',
-      );
-    } catch (err) {
-      signNote = escapeHtml(err instanceof Error ? err.message : String(err));
-      render();
-    }
-  }
-
   async function previewTrade(form: HTMLFormElement): Promise<void> {
     const missing = account ? missingTrust([base, quote]) : null;
     if (missing) {
-      signNote = escapeHtml(t('dex.noTrust', { code: code(missing) }));
+      signNote = `<span class="tok-line">${assetIcon(missing)}<span>${escapeHtml(t('dex.noTrust', { code: code(missing) }))}</span></span>`;
       render();
       return;
     }
@@ -2235,6 +2738,15 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
             [`${verb} ${fmt(legs.amount)} ${code(base)} ${t('dex.limit').toLowerCase()}`, `${t('dex.price')}: ${fmt(used, 8)} ${code(quote)}`, t('dex.limitNote'), t('xapp.oneSign')],
             [],
             'limit',
+            undefined,
+            '',
+            [
+              `${verb} ${fmt(legs.amount)} ${code(base)} · ${t('dex.limit')}`,
+              `${t('dex.price')}: ${fmt(used, 8)} ${code(quote)} / ${code(base)}`,
+              `${side === 'buy' ? t('dex.youPay') : t('dex.youReceive')}: ${fmt(legs.total)} ${code(quote)}`,
+              t('dex.limitNote'),
+              t('xapp.feeLine'),
+            ],
           );
           return true;
         } catch (err) {
@@ -2270,6 +2782,16 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           ],
           warn,
           'market',
+          undefined,
+          '',
+          [
+            `${verb} ${fmt(size)} ${code(base)} · ${t('dex.market')}`,
+            `${t('dex.worstPrice')}: ${fmt(price, 8)} ${code(quote)} / ${code(base)}`,
+            `${side === 'buy' ? t('dex.youPayMax') : t('dex.youGetMin')}: ${fmt(size * price)} ${code(quote)}`,
+            `${t('dex.slippage')}: ${fmt(slipFraction(live) * 100, 2)}%`,
+            t('dex.marketNote'),
+            t('xapp.feeLine'),
+          ],
         );
         return true;
       } catch (err) {
@@ -2279,13 +2801,14 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
     };
     if (!publish() || seq !== reviewSeq || reviewProblem()) return;
+    if (xappActive()) return;
     void sign();
   }
 
   async function previewSwap(form: HTMLFormElement): Promise<void> {
     const addr = walletSession().address ?? requireAccount();
     if (!addr) return;
-    if (unreadableAmount(form, ['pay', 'receive', 'slip'])) {
+    if (unreadableAmount(form, ['pay', 'receive', 'swapSlip'])) {
       signNote = escapeHtml(t('dex.badAmount'));
       render();
       return;
@@ -2294,7 +2817,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const to = assetFromKey(form.querySelector<HTMLSelectElement>('[name="to"]')!.value);
     const missing = account ? missingTrust([from, to]) : null;
     if (missing) {
-      signNote = escapeHtml(t('dex.noTrust', { code: code(missing) }));
+      signNote = `<span class="tok-line">${assetIcon(missing)}<span>${escapeHtml(t('dex.noTrust', { code: code(missing) }))}</span></span>`;
       render();
       return;
     }
@@ -2350,6 +2873,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         const price = protectivePrice(offerSide, unit, slip, swapOrder, swapOrder === 'limit' ? implied : undefined);
         const fill = book ? estimateFill(book, offerSide, size) : null;
         const impact = priceImpactPct(unit, fill?.avgPrice && fill.avgPrice > 0 ? fill.avgPrice : unit);
+        const gotNow = receive > 0 ? receive : payingBase ? pay * unit : unit > 0 ? pay / unit : NaN;
         const expected = unit;
         const tx = swapOffer({ ledger, account: addr, side: offerSide, base, quote, size, price, type: swapOrder });
         setPreview(
@@ -2364,6 +2888,15 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           [],
           swapOrder,
           [toNow, fromNow],
+          '',
+          [
+            `${t('dex.tabSwap')} · ${swapOrder === 'limit' ? t('dex.limit') : t('dex.market')}`,
+            `${t('dex.youPay')}: ${fmt(pay)} ${code(fromNow)}`,
+            `${t('dex.youReceive')}: ${swapOrder === 'limit' ? '' : '≈ '}${fmt(gotNow)} ${code(toNow)}`,
+            `${t('dex.rate')}: 1 ${code(fromNow)} = ${fmt(pay > 0 && gotNow > 0 ? gotNow / pay : NaN, 8)} ${code(toNow)}`,
+            ...(swapOrder === 'market' ? [`${t('dex.slippage')}: ${fmt(slip * 100, 2)}%`] : [t('dex.limitNote')]),
+            t('xapp.feeLine'),
+          ],
         );
         return true;
       } catch (err) {
@@ -2373,6 +2906,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
     };
     if (!publish() || seq !== reviewSeq || reviewProblem()) return;
+    if (xappActive()) return;
     void sign();
   }
 
@@ -2384,25 +2918,27 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       render();
       return;
     }
-    const a = num(form.querySelector('[name="a"]'));
-    let b = num(form.querySelector('[name="b"]'));
-    if (!(a > 0)) return;
-    if (!(b > 0)) b = amm.reserveA > 0 ? (a * amm.reserveB) / amm.reserveA : NaN;
-    try {
-      const tx = buildAmmDeposit(addr, base, quote, a, b);
-      setPreview(
-        tx,
-        [
-          `${t('dex.deposit')}: ${fmt(a)} ${code(base)} + ${fmt(b)} ${code(quote)}`,
-          t('dex.ammNote'),
-          t('xapp.oneSign'),
-        ],
-        [],
-        'amm',
-      );
-    } catch (err) {
-      signNote = escapeHtml(err instanceof Error ? err.message : String(err));
+    const a = ammAssets === 'quote' ? NaN : num(form.querySelector('[name="a"]'));
+    const b = ammAssets === 'base' ? NaN : num(form.querySelector('[name="b"]'));
+    const fail = (note: string): void => {
+      preview = null;
+      signNote = escapeHtml(note);
       render();
+    };
+    if (ammAssets === 'both' && (!(a > 0) || !(b > 0))) return fail(t('amm.needAmount'));
+    if (ammAssets === 'base' && !(a > 0)) return fail(t('amm.needAmount'));
+    if (ammAssets === 'quote' && !(b > 0)) return fail(t('amm.needAmount'));
+    if (ammAssets !== 'quote' && payIsOver(base, a)) return fail(t('dex.spendMax', { n: formatAmountInput(ammSpend(base), 6), code: code(base) }));
+    if (ammAssets !== 'base' && payIsOver(quote, b)) return fail(t('dex.spendMax', { n: formatAmountInput(ammSpend(quote), 6), code: code(quote) }));
+    try {
+      const tx = ammAssets === 'both'
+        ? buildAmmDeposit(addr, base, quote, a, b)
+        : ammAssets === 'base'
+          ? buildAmmDeposit(addr, base, quote, a, null)
+          : buildAmmDeposit(addr, base, quote, null, b);
+      void signAmmDirect(tx, ammAssets === 'quote' ? [quote] : ammAssets === 'base' ? [base] : [base, quote]);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -2419,12 +2955,46 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       render();
       return;
     }
+    const held = lpHeld();
     const lp = num(form.querySelector('[name="lp"]'));
-    const all = form.dataset.withdrawAll === '1' || !(lp > 0);
+    if (!(held > 0)) {
+      preview = null;
+      signNote = escapeHtml(t('amm.noLp'));
+      render();
+      return;
+    }
+    if (!(lp > 0)) {
+      preview = null;
+      signNote = escapeHtml(t('amm.needAmount'));
+      render();
+      return;
+    }
+    if (lp > held * (1 + 1e-9)) {
+      preview = null;
+      signNote = escapeHtml(`${t('amm.lpBalance')}: ${fmt(held)}`);
+      render();
+      return;
+    }
+    const all = form.dataset.withdrawAll === '1' || lp >= held * (1 - 1e-9);
     const tx = all
       ? buildAmmWithdraw(addr, base, quote, { all: true })
       : buildAmmWithdraw(addr, base, quote, { lpTokens: lp, lpCurrency: amm.lpCurrency, lpIssuer: amm.lpIssuer });
-    setPreview(tx, [all ? t('dex.withdrawAll') : `${t('dex.withdraw')}: ${fmt(lp)} LP`, t('xapp.oneSign')]);
+    void signAmmDirect(tx, [base, quote]);
+  }
+
+  /** Build is done: set a direct (no review screen) preview and open Xaman right away. */
+  async function signAmmDirect(tx: TxJson, watch: Asset[]): Promise<void> {
+    signGen += 1;
+    signing = false;
+    void cancelPendingXamanSign();
+    preview = { tx, summary: [], warn: [], orderType: 'amm', trust: missingTrust(watch), watch, signLine: '', direct: true };
+    signNote = '';
+    if (preview.trust) {
+      render();
+      return;
+    }
+    render();
+    await sign();
   }
 
   function txLink(hash: string): string {
@@ -2566,7 +3136,12 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       refreshAfterSign();
       if (gen !== signGen) return;
       signNote = signedNote(res.txid);
+      const watchTab: 'swap' | 'trade' | null = pending.tx.TransactionType !== 'OfferCreate' ? null
+        : tab === 'swap' ? 'swap'
+        : tab === 'trade' && orderType === 'market' ? 'trade' : null;
+      const usedSlip = watchTab ? swapSlipPct(body.querySelector<HTMLFormElement>(`[data-dex-form="${watchTab}"]`)) : NaN;
       preview = null;
+      if (watchTab) watchSwapResult(res.txid, res.engineResult, accountAddressForTx(), usedSlip, Date.now(), watchTab);
     } catch (err) {
       if (gen !== signGen) return;
       signNote = escapeHtml(err instanceof Error ? err.message : String(err));
@@ -2579,6 +3154,83 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   /** What Xaman told us: signed. Neutral, no claim about the ledger result. */
+  function slipFailHtml(): string {
+    if (!slipFail) return '';
+    const pct = slipPctText(slipFail.pct);
+    const canBump = slipFail.next > slipFail.pct + 1e-9;
+    const btn = canBump ? `<button type="button" class="dex-mini slip-bump" data-slip-bump="${slipFail.next}">${escapeHtml(t('dex.slipRaise', { pct: slipPctText(slipFail.next) }))}</button>` : '';
+    return `<div class="dex-note slip-fail" role="status" data-slip-fail><p>${escapeHtml(t('dex.slipFailed', { pct }))}</p>${btn}</div>`;
+  }
+
+  /**
+   * After a signed swap: find out whether the ledger rejected it for slippage, without slowing the
+   * "signed" message. Uses the engine code Xaman sent, else the tx by hash, else (xApp, which does not
+   * wait for the ledger result) the account's newest transactions a few seconds later.
+   */
+  function watchSwapResult(txid: string | undefined, engine: string | undefined, addr: string, pct: number, since: number, forTab: 'swap' | 'trade' = 'swap'): void {
+    const seq = ++slipWatchSeq;
+    slipFail = null;
+    const led = ledger;
+    const net = getDexNetwork(led);
+    if (!net) return;
+    const report = (code: string): void => {
+      if (seq !== slipWatchSeq || led !== ledger || !isSlippageFailureCode(code)) return;
+      slipFail = { pct, next: nextSlippageStep(pct), tab: forTab };
+      if (!signing) render();
+    };
+    if (engine) {
+      report(engine);
+      return;
+    }
+    const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    void (async () => {
+      if (txid) {
+        for (let i = 0; i < 4; i += 1) {
+          await sleep(i === 0 ? 2500 : 3000);
+          if (seq !== slipWatchSeq) return;
+          try {
+            const res = await ledgerRpc<{ validated?: boolean; meta?: { TransactionResult?: string } | string }>(net, 'tx', { transaction: txid, binary: false });
+            const meta = res.meta;
+            const code = meta && typeof meta === 'object' ? meta.TransactionResult : undefined;
+            if (code && res.validated !== false) {
+              report(code);
+              return;
+            }
+          } catch {
+            /* not in a ledger yet */
+          }
+        }
+        return;
+      }
+      if (!CLASSIC_ADDRESS_RE.test(addr)) return;
+      for (let i = 0; i < 3; i += 1) {
+        await sleep(i === 0 ? 5000 : 4000);
+        if (seq !== slipWatchSeq) return;
+        try {
+          const res = await ledgerRpc<{ transactions?: Array<{ tx?: Record<string, unknown>; tx_json?: Record<string, unknown>; meta?: { TransactionResult?: string }; close_time_iso?: string }> }>(
+            net,
+            'account_tx',
+            { account: addr, limit: 5, ledger_index_min: -1, ledger_index_max: -1, forward: false, binary: false },
+          );
+          // The newest OfferCreate this account sent after the signature (Ripple epoch starts 2000-01-01).
+          const sinceRipple = since / 1000 - 946684800 - 20;
+          for (const item of res.transactions ?? []) {
+            const tx = (item.tx_json ?? item.tx ?? {}) as Record<string, unknown>;
+            if (tx.Account !== addr) continue;
+            const date = Number(tx.date);
+            if (Number.isFinite(date) && date < sinceRipple) return;
+            if (tx.TransactionType !== 'OfferCreate') continue;
+            const code = item.meta?.TransactionResult;
+            if (code) report(code);
+            return;
+          }
+        } catch {
+          /* try again */
+        }
+      }
+    })();
+  }
+
   function signedNote(txid?: string): string {
     const link = txid ? `<p>${txLink(txid)}</p>` : '';
     return `<div class="dex-result" role="status" data-sign-signed><p>${escapeHtml(t('xapp.signed'))}</p>${link}</div>`;
@@ -2866,6 +3518,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (key) openHeldInTrade(key);
       return;
     }
+    const lpRow = el.closest<HTMLElement>('[data-acct-pool]');
+    if (lpRow?.dataset.acctPool) {
+      openLpPool(lpRow.dataset.acctPool, lpRow.dataset.acctPoolPair ?? '');
+      return;
+    }
     const acct = el.closest<HTMLElement>('[data-acct]');
     if (acct?.dataset.acct) {
       acctTab = acct.dataset.acct as AcctTab;
@@ -2920,6 +3577,47 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
       return;
     }
+    const ammSideBtn = el.closest<HTMLButtonElement>('[data-amm-side]');
+    if (ammSideBtn?.dataset.ammSide === 'deposit' || ammSideBtn?.dataset.ammSide === 'withdraw') {
+      ammSide = ammSideBtn.dataset.ammSide;
+      preview = null;
+      signNote = '';
+      render();
+      return;
+    }
+    const ammAssetsBtn = el.closest<HTMLButtonElement>('[data-amm-assets]');
+    if (ammAssetsBtn?.dataset.ammAssets) {
+      const next = ammAssetsBtn.dataset.ammAssets;
+      if (next === 'both' || next === 'base' || next === 'quote') ammAssets = next;
+      preview = null;
+      signNote = '';
+      render();
+      const f = body.querySelector<HTMLFormElement>('[data-dex-form="amm-deposit"]');
+      if (f) {
+        // Kept values from the previous mode: clear the inactive side, pair the other side in dual mode.
+        const aEl = f.querySelector<HTMLInputElement>('[name="a"]');
+        const bEl = f.querySelector<HTMLInputElement>('[name="b"]');
+        if (ammAssets === 'quote' && aEl) aEl.value = '';
+        if (ammAssets === 'base' && bEl) bEl.value = '';
+        if (ammAssets === 'both' && amm && aEl && bEl) {
+          if (num(aEl) > 0) bEl.value = formatAmountInput(pairedAmount(num(aEl), amm.reserveA, amm.reserveB), 8);
+          else if (num(bEl) > 0) aEl.value = formatAmountInput(pairedAmount(num(bEl), amm.reserveB, amm.reserveA), 8);
+        }
+        paintAmmLive(f);
+      }
+      return;
+    }
+    const ammMax = el.closest<HTMLButtonElement>('[data-amm-max]');
+    if (ammMax) {
+      const form = ammMax.closest<HTMLFormElement>('form');
+      if (form) {
+        applyAmmDepositPct(form, 100);
+        const slider = form.querySelector<HTMLInputElement>('[data-amm-slider]');
+        if (slider) slider.value = '100';
+        paintAmmLive(form);
+      }
+      return;
+    }
     const lpPct = el.closest<HTMLButtonElement>('button[data-lp-pct]');
     if (lpPct?.dataset.lpPct) {
       const form = lpPct.closest<HTMLFormElement>('form');
@@ -2933,6 +3631,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           else delete form.dataset.withdrawAll;
         }
         invalidatePreview();
+        if (form) {
+          const slider = form.querySelector<HTMLInputElement>('[data-amm-slider]');
+          if (slider) slider.value = String(pct);
+          paintAmmLive(form);
+        }
       }
       return;
     }
@@ -2961,23 +3664,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
       return;
     }
-    const slipBtn = el.closest<HTMLButtonElement>('button[data-slip]');
-    if (slipBtn?.dataset.slip) {
-      const pct = Number(slipBtn.dataset.slip);
-      if (pct === 0.5 || pct === 1 || pct === 3) {
-        rememberSlipPct(pct);
-        const form = slipBtn.closest<HTMLFormElement>('form');
-        const hidden = form?.querySelector<HTMLInputElement>('[name="slip"]');
-        if (hidden) hidden.value = String(pct);
-        form?.querySelectorAll<HTMLButtonElement>('button[data-slip]').forEach((b) => {
-          const on = Number(b.dataset.slip) === pct;
-          b.classList.toggle('is-on', on);
-          b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        });
-        invalidatePreview();
-        if (form?.dataset.dexForm === 'trade') updateEstimate();
-        if (form?.dataset.dexForm === 'swap') paintSwapQuote(form);
-      }
+    const slipBump = el.closest<HTMLButtonElement>('button[data-slip-bump]');
+    if (slipBump?.dataset.slipBump) {
+      const pct = Number(slipBump.dataset.slipBump);
+      if (pct > 0) setSwapSlip('custom', pct);
+      slipFail = null;
+      signNote = '';
+      render();
       return;
     }
     const sideBtn = el.closest<HTMLButtonElement>('button[data-side]');
@@ -3002,20 +3695,19 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       render();
       return;
     }
-    const lvl = el.closest<HTMLElement>('.dex-lvl[data-price]');
-    if (lvl?.dataset.price) {
-      bookPick = { price: Number(lvl.dataset.price), side: lvl.classList.contains('ask') ? 'buy' : 'sell' };
-      orderType = 'limit';
-      side = bookPick.side;
-      render();
-      return;
-    }
     if (el.closest('[data-trust-sign]')) {
       if (!signing) void signTrustLine();
       return;
     }
     if (el.closest('[data-dex-sign]')) {
       if (!signing) void sign();
+      return;
+    }
+    if (el.closest('[data-sign-cancel]')) {
+      if (!signing) {
+        invalidatePreview();
+        render();
+      }
       return;
     }
     const cancel = el.closest<HTMLElement>('[data-cancel]');
@@ -3040,7 +3732,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const a = assetFromKey(add.dataset.trustAdd ?? '');
       if (addr && a.issuer) {
         setPreview(buildTrustSet(ledger, addr, a, 1e15), [t('dex.addLine', { code: code(a) }), t('dex.reserveNote'), t('xapp.oneSign')]);
-        void sign();
+        // xApp: show the trust-line review first; Xaman opens only from its Sign button.
+        if (!xappActive()) void sign();
       }
       return;
     }
@@ -3063,11 +3756,39 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
     if (target.closest('[data-dex-form="trade"]')) updateEstimate();
     const swap = target.closest<HTMLFormElement>('[data-dex-form="swap"]');
-    if (swap) paintSwapQuote(swap);
+    if (target instanceof HTMLInputElement && target.name === 'swapSlip') {
+      onSwapSlipInput(target);
+    } else if (swap) paintSwapQuote(swap);
     const form = target.closest<HTMLFormElement>('form');
     const kind = form?.dataset.dexForm;
     if (form && kind === 'amm-withdraw' && target instanceof HTMLInputElement && target.name === 'lp') delete form.dataset.withdrawAll;
+    if (form && target instanceof HTMLInputElement && target.dataset.ammSlider && amm) {
+      const pct = Number(target.value);
+      if (kind === 'amm-deposit') applyAmmDepositPct(form, pct);
+      else if (kind === 'amm-withdraw') applyAmmWithdrawPct(form, pct);
+      paintAmmLive(form);
+      return;
+    }
+    if (form && kind === 'amm-deposit' && target instanceof HTMLInputElement && amm && (target.name === 'a' || target.name === 'b')) {
+      normalizeDecimalInput(target);
+      if (ammAssets === 'both') {
+        const other = form.querySelector<HTMLInputElement>(`[name="${target.name === 'a' ? 'b' : 'a'}"]`);
+        const v = num(target);
+        const ratio = target.name === 'a' ? pairedAmount(v, amm.reserveA, amm.reserveB) : pairedAmount(v, amm.reserveB, amm.reserveA);
+        if (other) other.value = ratio > 0 && Number.isFinite(ratio) ? formatAmountInput(ratio, 8) : '';
+      }
+      paintAmmLive(form);
+    }
+    if (form && kind === 'amm-withdraw' && target instanceof HTMLInputElement && target.name === 'lp') {
+      normalizeDecimalInput(target);
+      paintAmmLive(form);
+    }
     if (kind && kind !== 'watch' && (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) invalidatePreview();
+  });
+
+  root.addEventListener('focusout', (ev) => {
+    const target = ev.target as HTMLElement;
+    if (target instanceof HTMLInputElement && target.name === 'swapSlip') onSwapSlipBlur(target);
   });
 
   root.addEventListener('change', (ev) => {
@@ -3093,7 +3814,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const form = ev.target as HTMLFormElement;
     const kind = form.dataset.dexForm;
     if (kind === 'trade') void previewTrade(form);
-    else if (kind === 'book-limit') previewBookLimit(form);
     else if (kind === 'swap') void previewSwap(form);
     else if (kind === 'amm-deposit') previewDeposit(form);
     else if (kind === 'amm-withdraw') previewWithdraw(form);
@@ -3247,6 +3967,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
             void loadBook();
             void refreshAccount();
           }
+          // Pair changed while the AMM tab is open: reload that pair's pool instead of staying on "loading".
+          if (tab === 'amm') void loadAmm().then(() => { if (seq === pairSeq && !formFieldFocused()) render(); });
           void afterCandleLoad().then(() => {
             if (seq === pairSeq) void loadIssuerFlags(seq);
           });

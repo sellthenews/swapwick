@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Swapwick contributors
 //
-// App HTML is served from cache first and refreshed in the background; version.json is always fetched fresh, so a new GitHub Pages deploy
-// reaches users. Cache-first only for hashed /assets/ files (content-hashed
+// App HTML is served network first (fresh deploy on every load) and falls back to the cached shell only when the network fails;
+// version.json is always fetched fresh. Cache-first only for hashed /assets/ files (content-hashed
 // by Vite, safe to keep). Cross-origin market-data requests are never
 // intercepted. Scope is "./" so this works at root and subpaths.
 
-const CACHE_ASSETS = 'opencharts-assets-v110';
-const CACHE_PAGES = 'opencharts-pages-v110';
+const CACHE_ASSETS = 'opencharts-assets-v111';
+const CACHE_PAGES = 'opencharts-pages-v111';
 
 // Filled at build time with the shell the trade form needs. Empty in dev.
 const PRECACHE = [];
@@ -35,6 +35,8 @@ self.addEventListener('activate', (event) => {
           .filter((key) => key.startsWith('opencharts-') && !keep.has(key))
           .map((key) => caches.delete(key)),
       );
+      // Take over open tabs and xApp WebViews right away so they stop using the old worker.
+      await self.clients.claim();
     })(),
   );
 });
@@ -121,15 +123,60 @@ async function networkFirst(request, cacheName) {
   }
 }
 
+// Cloudflare Pages answers a missing path with the SPA fallback: HTTP 200 and
+// index.html. After a deploy an old hashed file is gone, so caching or serving
+// that HTML as JS/CSS would break the app (module script gets HTML).
+const ASSET_EXT = /\.(?:js|mjs|css|woff2?|ttf|svg|png|jpe?g|gif|webp|avif|ico|json|wasm)$/i;
+
+function isHtmlResponse(res) {
+  const type = (res && res.headers && res.headers.get('content-type')) || '';
+  return /^\s*text\/html\b/i.test(type);
+}
+
+function isAssetRequest(url) {
+  return url.pathname.includes('/assets/') || ASSET_EXT.test(url.pathname);
+}
+
+function assetMissing() {
+  return new Response('Asset not found.', {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
-  if (cached) return cached;
+  const guard = isAssetRequest(new URL(request.url));
+  const cache = await caches.open(CACHE_ASSETS);
+  const cached = await cache.match(request);
+  if (cached) {
+    // A poisoned entry (HTML stored under a .js/.css URL) is dropped and fetched again.
+    if (!(guard && isHtmlResponse(cached))) return cached;
+    try { await cache.delete(request); } catch { /* ignore */ }
+  }
   const fresh = await fetch(request);
-  if (fresh.ok) {
-    const cache = await caches.open(CACHE_ASSETS);
+  if (guard && isHtmlResponse(fresh)) return assetMissing();
+  if (fresh.ok && !(guard && isHtmlResponse(fresh))) {
     cache.put(request, fresh.clone());
   }
   return fresh;
+}
+
+// App shell: network first, so a new deployment is never hidden behind a stale
+// index.html that points at hashed files which no longer exist. The cached shell
+// is used only when the network fails (offline).
+async function appNavigation(request) {
+  const cache = await caches.open(CACHE_PAGES);
+  try {
+    // Keep the original navigation request (redirect mode stays as the browser set it).
+    const fresh = await fetch(request, { cache: 'no-store' });
+    if (fresh.ok && isHtmlResponse(fresh) && fresh.type !== 'opaqueredirect') {
+      try { await cache.put('./index.html', fresh.clone()); } catch { /* ignore */ }
+    }
+    return fresh;
+  } catch {
+    const cached = (await cache.match('./index.html')) || (await cache.match('./'));
+    return cached || Response.error();
+  }
 }
 
 self.addEventListener('fetch', (event) => {
@@ -158,15 +205,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_PAGES);
-      const cached = (await cache.match('./index.html')) || (await cache.match('./'));
-      const fresh = fetch(request).then((res) => {
-        if (res.ok) cache.put('./index.html', res.clone());
-        return res;
-      }).catch(() => cached);
-      return cached || fresh;
-    })());
+    event.respondWith(appNavigation(request));
     return;
   }
 

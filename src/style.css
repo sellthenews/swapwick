@@ -3173,6 +3173,53 @@ html[dir="rtl"] #cursor-dot {
   gap: 8px;
 }
 
+#prompt-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.prompt-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.prompt-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+#prompt-modal .confirm-actions button {
+  min-width: 72px;
+  min-height: 40px;
+  padding: 0 16px;
+}
+
+#prompt-modal #prompt-ok {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+#prompt-modal #prompt-ok:hover,
+#prompt-modal #prompt-ok:focus-visible {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
 .compare-axis-btn {
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--bar) 88%, transparent);
@@ -8927,6 +8974,25 @@ html.xapp .site-foot {
   display: none !important;
 }
 
+/* PnL panel inside Account > PnL in the xApp. It stays hidden everywhere else. */
+html.xapp #app #wallet-pnl.is-in-account {
+  display: block !important;
+  position: static !important;
+  max-height: none !important;
+  overflow: visible !important;
+  font-size: 16px;
+}
+
+html.xapp #wallet-pnl.is-in-account .pnl-curve {
+  max-width: 100%;
+  height: auto;
+}
+
+html.xapp #wallet-pnl.is-in-account .pnl-ranges button {
+  min-height: 40px;
+  min-width: 48px;
+}
+
 html.xapp #xapp-tabs button {
   min-width: 0;
   font-size: 11px;
@@ -9321,3 +9387,284 @@ html.xapp #dex-panel,
 #workspace {
   overscroll-behavior-y: contain;
 }
+
+/* xApp: the Support / Privacy / Terms row (plus the independence statement) shows only on the first tab, the Chart tab.
+   On the other xApp tabs it is hidden and the panels go down to the tab bar. The links stay in the More menu. The website is unchanged. */
+.xapp-foot-affiliation {
+  display: none;
+}
+
+html.xapp[data-xapp-tab="chart"] #app .site-foot .xapp-foot-affiliation {
+  display: block;
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 4px 4px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+html.xapp:not([data-xapp-tab="chart"]) #app .site-foot {
+  display: none !important;
+}
+
+html.xapp[data-xapp-tab="chart"] #app .site-foot {
+  flex-wrap: wrap;
+}
+
+html.xapp[data-xapp-tab="chart"] #app .chart-column {
+  bottom: calc(var(--xapp-bottom) + max(44px, var(--xapp-foot, 44px))) !important;
+}
+
+html.xapp[data-xapp-tab="trade"] #app #dex-panel,
+html.xapp[data-xapp-tab="activity"] #app #dex-panel,
+html.xapp[data-xapp-tab="tokens"] #app #sidebar #side-watch,
+html.xapp[data-xapp-tab="stars"] #app #sidebar #side-watch {
+  bottom: var(--xapp-bottom) !important;
+}
+
+/* Price scale mode as one compact dropdown (xApp and web). The original option buttons stay in the DOM, hidden, and do the work. */
+#scale-btns > [data-scale] {
+  display: none !important;
+}
+
+#scale-btns .scale-mode-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 40px;
+  min-height: 32px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  background: color-mix(in srgb, var(--bar) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+}
+
+/* Invisible touch area of at least 40x40 around the compact button. */
+#scale-btns .scale-mode-btn::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: max(100%, 40px);
+  transform: translate(-50%, -50%);
+}
+
+#scale-btns .scale-mode-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  min-width: 72px;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+#scale-btns .scale-mode-menu[hidden] {
+  display: none;
+}
+
+#scale-btns .scale-mode-menu button {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 64px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#scale-btns .scale-mode-menu button.is-on {
+  color: var(--accent);
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Account > PnL on phones: long token codes (40-hex) must not widen the panel past the screen. Layout only. */
+.wallet-pnl.is-in-account,
+.wallet-pnl.is-in-account #wallet-pnl-body,
+.wallet-pnl.is-in-account #wallet-kpis,
+.wallet-pnl.is-in-account .pnl-card {
+  min-width: 0;
+  max-width: 100%;
+}
+.wallet-pnl.is-in-account #wallet-pnl-body {
+  width: 100%;
+  box-sizing: border-box;
+}
+.wallet-pnl.is-in-account #wallet-kpis {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wallet-pnl.is-in-account .pnl-split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.wallet-pnl.is-in-account .pnl-token-name {
+  min-width: 0;
+}
+.wallet-pnl.is-in-account .pnl-token-name strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wallet-pnl.is-in-account .pnl-token > strong {
+  flex: 0 0 auto;
+}
+.wallet-pnl.is-in-account .pnl-curve {
+  max-width: 100%;
+}
+
+/* Tokeny tab: Tokeny | Pule AMM switch and the AMM pools overview (XRPL only). */
+.amm-pools-switch { display: flex; gap: 6px; padding: 8px 10px 4px; }
+.amm-pools-switch[hidden] { display: none; }
+.amm-pools-switch button { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.amm-pools-switch button.is-on { background: var(--row-active); border-color: var(--accent); color: var(--accent-hover); }
+#side-watch.amm-pools-open > :not(.amm-pools-switch):not(.amm-pools) { display: none !important; }
+.amm-pools { padding: 6px 10px 16px; min-width: 0; }
+.amm-pools[hidden] { display: none; }
+.amm-pools-hero { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 2px; }
+.amm-pools-k { font-size: 12px; color: var(--muted); }
+.amm-pools-big { font-size: 24px; font-weight: 800; color: var(--heading); margin: 2px 0 6px; }
+.amm-pools-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text); }
+.amm-pools-search { display: block; width: 100%; margin: 10px 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: 13px; }
+.amm-pools-search::placeholder { color: var(--muted); opacity: 1; }
+.amm-pools-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.amm-pool-tile { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 10px; color: var(--text); font: inherit; cursor: pointer; }
+.amm-pool-tile .amm-pool-name { display: flex; align-items: center; gap: 8px; font-weight: 700; min-width: 0; }
+.amm-pool-tile .amm-pool-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amm-pool-tile .amm-pool-liq { font-size: 16px; font-weight: 800; margin-top: 4px; }
+.amm-pool-fee, .amm-pool-row small { font-size: 11px; color: var(--muted); }
+.amm-pools-list { margin-top: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 2px 12px; }
+.amm-pool-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px 0; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.amm-pool-row:last-child { border-bottom: 0; }
+.amm-pool-rank { width: 18px; flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.amm-pool-row .amm-pool-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.amm-pool-row .amm-pool-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amm-pool-row .amm-pool-liq { flex: 0 0 auto; font-weight: 800; }
+/* Estimated APR (24h volume × fee × 365 / liquidity) from the already loaded amm-rank.json. */
+.amm-pool-stats { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px; min-width: 0; }
+.amm-pool-stats-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.amm-pool-apr { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; text-align: right; }
+.amm-pool-apr.is-up { color: var(--up); }
+.amm-pool-row .amm-pool-apr { margin-left: auto; padding: 0 2px; }
+.amm-pool-row .amm-pool-apr + .amm-pool-liq { margin-left: 4px; }
+.amm-pools-more { display: block; width: 100%; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--btn); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.amm-pools-note { color: var(--muted); font-size: 13px; padding: 8px 2px; }
+/* AMM pools view: generated letter icons get a slightly darker fill so the white letter passes 4.5:1 in the Swapwick default theme too. */
+.amm-pools .asset-icon:not(.has-img) {
+  background: color-mix(in srgb, var(--asset-icon-bg, var(--btn)) 82%, #000000);
+}
+
+/* AMM tab redesign: Deposit/Withdraw switch, asset mode pills, slider, asset cards, pool card. */
+.amm-panel { display: flex; flex-direction: column; gap: 10px; max-width: 100%; min-width: 0; }
+.amm-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.amm-mode-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: #0b0f17; border: 1px solid #1f2937; }
+.amm-mode-tabs button { flex: 1; min-width: 0; min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: #cbd5e1; font: inherit; font-weight: 700; cursor: pointer; }
+.amm-mode-tabs button.is-on { background: #14b8a6; color: #041311; }
+.amm-asset-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; border: 1px solid #1f2937; background: #0b0f17; }
+.amm-asset-tabs button { flex: 1 1 0; min-width: 0; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #cbd5e1; font: inherit; font-weight: 600; cursor: pointer; overflow: hidden; }
+.amm-asset-tabs button[data-amm-assets="both"] { flex: 1.7 1 0; }
+.amm-asset-tabs button span:last-child { white-space: nowrap; }
+.amm-asset-tabs .asset-icon { width: 18px; height: 18px; }
+.amm-asset-tabs button.is-on { background: #121826; border-color: #14b8a6; color: #2dd4bf; }
+.amm-icons { display: inline-flex; align-items: center; flex: none; }
+.amm-icons .asset-icon + .asset-icon { margin-left: -6px; }
+.amm-slider-row { display: flex; flex-direction: column; gap: 2px; }
+.amm-slider-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; color: #cbd5e1; }
+.amm-quick-group { display: inline-flex; gap: 6px; }
+.amm-quick { min-height: 40px; min-width: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid #1f2937; background: transparent; color: #e5e7eb; font: inherit; font-weight: 700; cursor: pointer; }
+.amm-quick.is-max { background: #14b8a6; color: #041311; border-color: #14b8a6; }
+.amm-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 40px; margin: 0; background: transparent; cursor: pointer; --amm-fill: 0%; }
+.amm-slider::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(90deg, #14b8a6 var(--amm-fill), #1f2937 var(--amm-fill)); }
+.amm-slider::-moz-range-track { height: 6px; border-radius: 999px; background: #1f2937; }
+.amm-slider::-moz-range-progress { height: 6px; border-radius: 999px; background: #14b8a6; }
+.amm-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: #2dd4bf; border: 3px solid #0b0f17; }
+.amm-slider::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #2dd4bf; border: 3px solid #0b0f17; }
+.amm-cards { display: flex; flex-direction: column; gap: 8px; }
+.amm-card { min-width: 0; }
+.amm-card .pay-row input { font-size: 24px; }
+.amm-card .token-pill { flex: none; max-width: 55%; }
+.amm-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 12px; }
+.amm-card-foot .pay-bal { margin-left: auto; text-align: right; }
+.amm-issuer { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amm-card.is-dim { opacity: 0.5; }
+.amm-card.is-dim input { cursor: not-allowed; }
+.amm-receive { display: flex; flex-direction: column; gap: 8px; }
+.amm-receive-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.amm-receive-row strong { overflow-wrap: anywhere; text-align: right; }
+.amm-note { margin: 0; font-size: 12px; line-height: 1.4; }
+.amm-go { margin-top: 0; min-height: 44px; }
+.amm-go:disabled { opacity: 0.55; cursor: not-allowed; }
+.amm-pool-card { background: #121826; border: 1px solid #1f2937; border-radius: 16px; padding: 12px; }
+.amm-pool-card .dex-dl { margin: 0; }
+.amm-pool-card dd { overflow-wrap: anywhere; text-align: right; }
+
+/* Token icons next to token names: order book head, AMM pool card and LP pill, Activity pools and history, trust prompts, alerts. */
+.asset-icon.is-native { background: transparent; }
+.tok-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tok-line > span:last-child { min-width: 0; }
+.tok-line > .asset-icon, .tok-line > .amm-icons .asset-icon { width: 18px; height: 18px; font-size: 9px; }
+.dex-preview h3.tok-line { gap: 8px; }
+.tok-mini { display: inline-flex; vertical-align: -2px; margin-right: 3px; }
+.tok-mini .asset-icon { width: 12px; height: 12px; font-size: 7px; }
+.tok-amt { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.tok-amt .asset-icon { width: 16px; height: 16px; font-size: 8px; }
+.amm-pool-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 6px; }
+.amm-pool-card-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amm-lp-pill .asset-icon { width: 18px; height: 18px; }
+.amm-lp-pill .amm-icons { margin-right: 2px; }
+.swap-pill-icon { display: inline-flex; align-items: center; flex: none; }
+.hist-sum { gap: 6px; }
+.hist-icons .asset-icon { width: 16px; height: 16px; font-size: 8px; }
+.tok-btn { display: inline-flex; align-items: center; gap: 6px; }
+.tok-btn .asset-icon { width: 16px; height: 16px; font-size: 8px; }
+.alert-pair { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.alert-pair .asset-icon { width: 16px; height: 16px; font-size: 8px; }
+
+/* Swap summary card: editable slippage tolerance (Auto from the AMM pool, or the user's own %). */
+/* Swap: the slippage row is its own card ABOVE the summary, like Market in the Handel tab. */
+.trade-form[data-dex-form="swap"] > .swap-slip { border: 1px solid #1f2937; border-radius: 14px; padding: 6px 12px; min-width: 0; margin-top: 10px; }
+/* Swap summary rows live inside the [data-dex-fees] wrapper; keep it a plain block so the 3 rows stack vertically (label left, value right) like Handel. */
+.swap-sum-card > [data-dex-fees] { display: block; padding: 0; }
+.swap-slip .swap-slip-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; color: #cbd5e1; }
+/* Market (Rynkowe): the same single slippage row sits where the price field is for Limit orders. */
+.trade-form[data-dex-form="trade"] .swap-slip { border: 1px solid #1f2937; border-radius: 14px; padding: 6px 12px; min-width: 0; }
+.pay-stack > .swap-slip { margin-top: -12px; }
+.swap-slip-field { display: inline-flex; align-items: center; gap: 2px; border: 1px solid #1f2937; border-radius: 10px; padding: 2px 8px; background: #0b0f17; color: var(--text); font-weight: 700; }
+.swap-slip-field:focus-within { border-color: #2dd4bf; }
+.swap-slip-field input { width: 4.2em; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: right; padding: 4px 0; outline: none; }
+.swap-slip-warn { margin: 6px 0 2px; color: #fbbf24; }
+.swap-slip-warn.is-strong { color: #f87171; font-weight: 700; }
+.slip-fail p { margin: 0 0 8px; }
+.slip-fail .slip-bump { min-height: 36px; }
+
+/* Activity → AMM pools: every LP position of the account, tap to open that pool's AMM tab. */
+.acct-lp-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; min-width: 0; max-width: 100%; }
+.acct-lp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0; padding: 10px 12px; text-align: left; background: #121826; border: 1px solid #1f2937; border-radius: 14px; color: var(--text); cursor: pointer; font: inherit; }
+.acct-lp-row:hover, .acct-lp-row:focus-visible { border-color: #2dd4bf; }
+.acct-lp-row .amm-icons { flex: none; }
+.acct-lp-row .amm-icons .asset-icon { width: 22px; height: 22px; font-size: 10px; }
+.acct-lp-ph { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 22px; border-radius: 999px; background: #1f2937; color: #cbd5e1; font-size: 10px; font-weight: 700; }
+.acct-lp-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.acct-lp-name { min-width: 0; overflow-wrap: anywhere; }
+.acct-lp-addr { font-size: 0.85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acct-lp-bal { flex: none; max-width: 46%; text-align: right; white-space: nowrap; }
+.acct-lp-share { display: block; font-size: 0.85em; white-space: normal; }
+.acct-lp-go { flex: none; color: #94a3b8; }

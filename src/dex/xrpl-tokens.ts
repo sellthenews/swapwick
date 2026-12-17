@@ -1,3 +1,4 @@
+import { orientStablecoinPair } from '../usd-stable';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Swapwick contributors
 
@@ -87,7 +88,7 @@ export function pairsFromXrplRows(rows: XrplTokenRow[]): DexPairRef[] {
     rememberIcon(row);
     const address = geckoXrplPoolAddress(row.currency || row.code, row.issuer, 'XRP');
     const code = decodeXrplCurrency(row.code);
-    pairs.push({
+    pairs.push(orientStablecoinPair({
       id: `gt:xrpl:${address}`,
       networkId: 'xrpl',
       kind: 'gt',
@@ -98,7 +99,7 @@ export function pairsFromXrplRows(rows: XrplTokenRow[]): DexPairRef[] {
       address,
       baseIssuer: row.issuer,
       name: row.name ?? undefined,
-    });
+    }));;
   }
   return pairs;
 }
@@ -161,6 +162,18 @@ export function sortXrplTokenRows(rows: XrplTokenRow[]): XrplTokenRow[] {
   return [...lead, ...rest];
 }
 
+/** Usable https icon from a token list row, or null for placeholders such as '.../icon/null.null'. */
+export function listedIconUrl(icon: unknown): string | null {
+  if (typeof icon !== 'string') return null;
+  let raw = icon.trim();
+  const ipfs = /^ipfs:\/\/(?:ipfs\/)?(.+)$/i.exec(raw);
+  if (ipfs) raw = 'https://ipfs.io/ipfs/' + ipfs[1]!.replace(/^\/+/, '');
+  else if (/^http:\/\//i.test(raw)) raw = 'https://' + raw.slice(7);
+  if (!raw.startsWith('https://')) return null;
+  if (/\/(null|undefined)(\.(null|undefined|png|jpe?g|svg|webp|gif))?$/i.test(raw) || /\/missing\.png$/i.test(raw)) return null;
+  return raw;
+}
+
 function rowsFromBody(body: unknown): XrplTokenRow[] {
   const tokens = body && typeof body === 'object' ? (body as { tokens?: unknown[] }).tokens : null;
   if (!Array.isArray(tokens)) return [];
@@ -176,7 +189,10 @@ function rowsFromBody(body: unknown): XrplTokenRow[] {
     const currency = String((token as { currency?: unknown }).currency ?? '');
     const issuer = String(token.issuer ?? '');
     if (!currency || !issuer) continue;
-    const icon = token.meta?.token?.icon;
+    // Token icon first, then the issuer icon (e.g. Ripplefox XLM, Opulence); ipfs:// goes through an HTTPS gateway.
+    const icon = [token.meta?.token?.icon, (token.meta as { issuer?: { icon?: unknown } } | undefined)?.issuer?.icon]
+      .map(listedIconUrl)
+      .find((url) => url !== null) ?? null;
     const name = token.meta?.token?.name;
     const volume = Number(token.metrics?.volume_24h);
     out.push({
@@ -184,7 +200,7 @@ function rowsFromBody(body: unknown): XrplTokenRow[] {
       issuer,
       code: decodeXrplCurrency(currency),
       name: typeof name === 'string' && name.trim() ? name.trim() : null,
-      icon: typeof icon === 'string' && icon.startsWith('https://') ? icon : null,
+      icon,
       volume: Number.isFinite(volume) ? volume : 0,
       ammXrp: Number.isFinite(ammXrp) ? ammXrp : 0,
     });

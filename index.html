@@ -10,7 +10,7 @@
           var xapp = q.get('xapp') === '1' || q.has('xAppToken') || /xumm\/xapp|xAppBuilder|Xaman\/xapp/i.test(navigator.userAgent || '');
           if (!xapp) return;
           document.documentElement.classList.add('xapp', 'xapp-hold-font');
-          document.documentElement.dataset.xappTab = 'trade';
+          document.documentElement.dataset.xappTab = 'chart';
           document.documentElement.style.background = 'transparent';
           var viewport = document.querySelector('meta[name="viewport"]');
           if (viewport) viewport.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content');
@@ -45,18 +45,24 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Swapwick" />
     <link rel="icon" href="./favicon.ico" sizes="16x16 32x32" />
+    <link rel="stylesheet" href="./src/sizes-inputs.css" />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16.png" />
+    <link rel="stylesheet" href="./src/sizes-quick-buttons.css" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./src/sizes-orderbook-rows.css" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://opencharts-proxy.opencharts.workers.dev" crossorigin />
+    <link rel="stylesheet" href="./src/sizes-pills-star-search.css" />
     <link rel="preconnect" href="https://xrplcluster.com" crossorigin />
     <link rel="preconnect" href="https://s1.ripple.com" crossorigin />
     <link rel="preconnect" href="https://xrpl.ws" crossorigin />
     <link rel="preconnect" href="https://xahau.network" crossorigin />
     <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/sizes-handel-kurs-footer.css" />
+    <link rel="stylesheet" href="./src/sizes-keep-look.css" />
     <style>
       html.xapp, html.xapp body { background: transparent !important; }
       html.xapp .dex-net { display: none !important; }
@@ -83,7 +89,7 @@
           var xapp = q.get('xapp') === '1' || q.has('xAppToken') || /xumm\/xapp|xAppBuilder|Xaman\/xapp/i.test(navigator.userAgent || '');
           if (xapp) {
             document.documentElement.classList.add('xapp', 'xapp-hold-font');
-            document.documentElement.dataset.xappTab = 'trade';
+            document.documentElement.dataset.xappTab = 'chart';
             document.documentElement.dataset.theme = 'swapwick';
           }
         } catch (e3) {}
@@ -236,11 +242,11 @@
         </footer>
       </div>
       <p class="home-legal">
-        <a href="https://swapwick.com/support/">Support</a>
+        <a href="./support/" data-i18n="legal.support">Support</a>
         <span aria-hidden="true">·</span>
-        <a href="./privacy.html">Privacy Policy</a>
+        <a href="./privacy.html" data-i18n="legal.privacy">Privacy Policy</a>
         <span aria-hidden="true">·</span>
-        <a href="./terms.html">Terms of Service</a>
+        <a href="./terms.html" data-i18n="legal.terms">Terms of Service</a>
       </p>
     </section>
     <div id="app">
@@ -458,6 +464,8 @@
           </div>
           <div id="cursor-dot" hidden></div>
           <div id="scale-btns" role="group" aria-label="Price scale" data-i18n-aria="scale.aria">
+            <button type="button" id="scale-mode-btn" class="scale-mode-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="scale-mode-menu" aria-label="Price scale" data-i18n-aria="scale.aria"><span id="scale-mode-label">A</span> <span aria-hidden="true">▾</span></button>
+            <div id="scale-mode-menu" class="scale-mode-menu" role="menu" aria-label="Price scale" data-i18n-aria="scale.aria" hidden></div>
             <button type="button" data-scale="log" title="Log scale" data-i18n-title="scale.logTitle" aria-pressed="false">log</button>
             <button type="button" data-scale="pct" title="Percentage scale" data-i18n-title="scale.percentTitle" aria-pressed="false">%</button>
             <button type="button" data-scale="indexed" title="Indexed to 100" data-i18n-title="scale.indexedTitle" aria-pressed="false">100</button>
@@ -521,9 +529,9 @@
         <span class="site-foot-sep" aria-hidden="true">·</span>
         <a href="./privacy.html" data-i18n="toolbar.privacy">Privacy</a>
         <span class="site-foot-sep" aria-hidden="true">·</span>
-        <a href="https://swapwick.com/support/" data-i18n="toolbar.support">Support</a>
+        <a href="./support/" data-i18n="toolbar.support">Support</a>
         <span class="site-foot-sep" aria-hidden="true">·</span>
-        <a href="./terms.html">Terms of Service</a>
+        <a href="./terms.html" data-i18n="legal.terms">Terms of Service</a>
         <span class="site-foot-sep" aria-hidden="true">·</span>
         <span class="site-foot-credit"><span data-i18n="toolbar.dataFrom">Data:</span> XRPL · Xahau</span>
         <span class="site-foot-sep" aria-hidden="true">·</span>
@@ -533,18 +541,19 @@
         <span class="site-foot-sep" id="visit-sep" hidden aria-hidden="true">·</span>
         <span class="site-foot-credit" id="visit-count" hidden></span>
         <p class="home-legal">
-          <a href="https://swapwick.com/support/">Support</a>
+          <a href="./support/" data-i18n="legal.support">Support</a>
           <span aria-hidden="true">·</span>
-          <a href="./privacy.html">Privacy Policy</a>
+          <a href="./privacy.html" data-i18n="legal.privacy">Privacy Policy</a>
           <span aria-hidden="true">·</span>
-          <a href="./terms.html">Terms of Service</a>
+          <a href="./terms.html" data-i18n="legal.terms">Terms of Service</a>
+          <span class="xapp-foot-affiliation" data-i18n="xapp.affiliation">Swapwick is an independent app, not affiliated with XRPL Labs or Xaman.</span>
         </p>
       </footer>
       </div>
       <nav id="mobile-nav" aria-label="Sections">
+        <button type="button" data-dock="market" class="is-on" aria-pressed="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M5 19V9M12 19V5M19 19v-7"/></svg><span data-i18n="nav.market">Market</span></button>
         <button type="button" data-dock="tokens" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 8h16v10H4zM8 8V6h8v2"/></svg><span data-i18n="nav.tokens">Tokens</span></button>
         <button type="button" data-dock="stars" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="m12 4 2 5h5l-4 3 2 5-5-3-5 3 2-5-4-3h5z"/></svg><span data-i18n="nav.stars">Favourites</span></button>
-        <button type="button" data-dock="market" class="is-on" aria-pressed="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M5 19V9M12 19V5M19 19v-7"/></svg><span data-i18n="nav.market">Market</span></button>
         <button type="button" data-dock="activity" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 12h4l2-5 4 10 2-5h4"/></svg><span data-i18n="nav.activity">Activity</span></button>
       </nav>
       <div id="phone-dock" class="phone-dock">
@@ -659,6 +668,8 @@
             <div id="sym-cats" class="sym-tabs" role="tablist" aria-label="Asset type" data-i18n-aria="sym.assetType">
               <button type="button" role="tab" data-sym-cat="xrpl" class="is-active">XRPL</button>
               <button type="button" role="tab" data-sym-cat="xahau">Xahau</button>
+              <button type="button" role="tab" data-sym-cat="rwa" data-i18n="sym.catRwa">RWA</button>
+              <button type="button" role="tab" data-sym-cat="stablecoin" data-i18n="sym.catStablecoin">Stablecoin</button>
             </div>
             <label class="sym-source" id="sym-sector-wrap">
               <span class="visually-hidden" data-i18n="sym.sectors">Sector</span>
@@ -826,8 +837,8 @@
       <iframe id="legal-overlay-frame" title="Policy"></iframe>
     </div>
     <nav id="xapp-tabs" aria-label="Sections">
-      <button type="button" data-xapp-panel="trade" class="is-on" aria-pressed="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M7 7h11M15 4l3 3-3 3M17 17H6M9 14l-3 3 3 3"/></svg><span data-i18n="dex.tabTrade">Trade</span></button>
-      <button type="button" data-xapp-panel="chart" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M5 19V9M12 19V5M19 19v-7"/></svg><span data-i18n="nav.chart">Chart</span></button>
+      <button type="button" data-xapp-panel="chart" class="is-on" aria-pressed="true"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M5 19V9M12 19V5M19 19v-7"/></svg><span data-i18n="nav.chart">Chart</span></button>
+      <button type="button" data-xapp-panel="trade" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M7 7h11M15 4l3 3-3 3M17 17H6M9 14l-3 3 3 3"/></svg><span data-i18n="dex.tabTrade">Trade</span></button>
       <button type="button" data-xapp-panel="tokens" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 8h16v10H4zM8 8V6h8v2"/></svg><span data-i18n="nav.tokens">Tokens</span></button>
       <button type="button" data-xapp-panel="stars" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="m12 4 2 5h5l-4 3 2 5-5-3-5 3 2-5-4-3h5z"/></svg><span data-i18n="nav.stars">Favourites</span></button>
       <button type="button" data-xapp-panel="activity" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 12h4l2-5 4 10 2-5h4"/></svg><span data-i18n="nav.activity">Activity</span></button>

@@ -1,0 +1,16 @@
+/* xApp only: 40x40px touch area for the 25/50/MAX and 25/50/100% chips and the chart timeframe chips; the visible chips keep their compact size. */
+html.xapp .pay-chips button,
+html.xapp .tf-chips button {
+  position: relative;
+}
+
+html.xapp .pay-chips button::after,
+html.xapp .tf-chips button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: 40px;
+  transform: translate(-50%, -50%);
+}

@@ -1,0 +1,435 @@
+/* xApp only: optional Xaman colour styles (Settings > Colours > Xaman). Swapwick's own theme stays the default.
+   html and body stay transparent, as Xaman requires; the app surfaces use the style colours. No font sizes here. */
+
+html.xapp[data-xapp-style="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #f3f5fa;
+  --bar: #f8fafd;
+  --border: #d9dee9;
+  --text: #212529;
+  --muted: #5b6380;
+  --btn: #e9edf5;
+  --btn-hover: #dde3ee;
+  --heading: #111827;
+  --row-active: #d9f3ef;
+  --chart-bg: #ffffff;
+  --chart-text: #212529;
+  --chart-border: #d9dee9;
+}
+html.xapp[data-xapp-style="light"] #app,
+html.xapp[data-xapp-style="light"] #workspace {
+  background: #ffffff;
+  color: #212529;
+}
+
+html.xapp[data-xapp-style="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --panel: #181a21;
+  --bar: #121318;
+  --border: #2c2f3a;
+  --text: #ffffff;
+  --muted: #a3a8bd;
+  --btn: #23262f;
+  --btn-hover: #2c2f3a;
+  --heading: #ffffff;
+  --row-active: #134e4a;
+  --chart-bg: #000000;
+  --chart-text: #ffffff;
+  --chart-border: #2c2f3a;
+}
+html.xapp[data-xapp-style="dark"] #app,
+html.xapp[data-xapp-style="dark"] #workspace {
+  background: #000000;
+  color: #ffffff;
+}
+
+html.xapp[data-xapp-style="moonlight"] {
+  color-scheme: dark;
+  --bg: #181a21;
+  --panel: #2a2e3a;
+  --bar: #20232c;
+  --border: #3a3f4e;
+  --text: #ffffff;
+  --muted: #b4b9cc;
+  --btn: #343949;
+  --btn-hover: #3e4456;
+  --heading: #ffffff;
+  --row-active: #1f5a55;
+  --chart-bg: #181a21;
+  --chart-text: #ffffff;
+  --chart-border: #3a3f4e;
+}
+html.xapp[data-xapp-style="moonlight"] #app,
+html.xapp[data-xapp-style="moonlight"] #workspace {
+  background: #181a21;
+  color: #ffffff;
+}
+
+html.xapp[data-xapp-style="royal"] {
+  color-scheme: dark;
+  --bg: #030b36;
+  --panel: #1a224a;
+  --bar: #0a1240;
+  --border: #2c376e;
+  --text: #ffffff;
+  --muted: #b3bce0;
+  --btn: #232c5c;
+  --btn-hover: #2c376e;
+  --heading: #ffffff;
+  --row-active: #1d4f6b;
+  --chart-bg: #030b36;
+  --chart-text: #ffffff;
+  --chart-border: #2c376e;
+}
+html.xapp[data-xapp-style="royal"] #app,
+html.xapp[data-xapp-style="royal"] #workspace {
+  background: #030b36;
+  color: #ffffff;
+}
+
+html.xapp[data-xapp-style] .book-card,
+html.xapp[data-xapp-style] .pay-card,
+html.xapp[data-xapp-style] #settings-menu,
+html.xapp[data-xapp-style] #more-pop {
+  background: var(--panel);
+  border-color: var(--border);
+}
+html.xapp[data-xapp-style] .token-pill,
+html.xapp[data-xapp-style] .token-pill select,
+html.xapp[data-xapp-style] .flip-btn {
+  background: var(--bg);
+  border-color: var(--border);
+  color: var(--text);
+}
+html.xapp[data-xapp-style] .trade-sum,
+html.xapp[data-xapp-style] .pay-chips button,
+html.xapp[data-xapp-style] .pnl-ranges button {
+  border-color: var(--border);
+}
+html.xapp[data-xapp-style] .trade-sum div,
+html.xapp[data-xapp-style] .trade-sum dt,
+html.xapp[data-xapp-style] .pnl-ranges button {
+  color: var(--muted);
+}
+html.xapp[data-xapp-style] .pay-chips button {
+  color: var(--text);
+}
+html.xapp[data-xapp-style] .pay-row input {
+  color: var(--text);
+}
+html.xapp[data-xapp-style] #xapp-tabs {
+  background: var(--bar);
+  border-top-color: var(--border);
+}
+html.xapp[data-xapp-style] #app .site-foot {
+  background: var(--bar);
+  border-top-color: var(--border);
+}
+
+/* LIGHT: fixed grey text made for dark backgrounds gets the darker muted colour. */
+html.xapp[data-xapp-style="light"] .pay-label,
+html.xapp[data-xapp-style="light"] .pay-bal,
+html.xapp[data-xapp-style="light"] .dex-muted,
+html.xapp[data-xapp-style="light"] #xapp-tabs button,
+html.xapp[data-xapp-style="light"] .dex-issuer,
+html.xapp[data-xapp-style="light"] .home-legal,
+html.xapp[data-xapp-style="light"] .home-legal a,
+html.xapp[data-xapp-style="light"] .trade-sum div,
+html.xapp[data-xapp-style="light"] .trade-sum dt {
+  color: var(--muted);
+}
+html.xapp[data-xapp-style="light"] .pay-row input::placeholder {
+  color: #5b6380;
+  opacity: 1;
+}
+html.xapp[data-xapp-style="light"] .dex-tabs button,
+html.xapp[data-xapp-style="light"] .trade-side button,
+html.xapp[data-xapp-style="light"] .trade-mode button {
+  color: var(--text);
+}
+html.xapp[data-xapp-style="light"] #xapp-tabs button.is-active,
+html.xapp[data-xapp-style="light"] #xapp-tabs button.is-on,
+html.xapp[data-xapp-style="light"] .dex-tabs button.is-active {
+  color: #0f766e;
+}
+
+/* Surfaces that hard-code the dark Swapwick colours follow the chosen Xaman style. Colours only, no sizes. */
+html.xapp[data-xapp-style] #sheet-card,
+html.xapp[data-xapp-style] .sheet-card,
+html.xapp[data-xapp-style] .hold-card,
+html.xapp[data-xapp-style] .acct-card,
+html.xapp[data-xapp-style] .ord-sheet,
+html.xapp[data-xapp-style] #watch-load-menu,
+html.xapp[data-xapp-style] .side-tabs button {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+html.xapp[data-xapp-style] .acct-pills button {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+html.xapp[data-xapp-style] .acct-pills button.is-on,
+html.xapp[data-xapp-style] .pnl-ranges button.is-on,
+html.xapp[data-xapp-style] .side-tabs button.is-active {
+  background: var(--row-active);
+  border-color: var(--accent);
+}
+
+/* LIGHT: teal, green and red made for dark backgrounds are darkened so they stay readable on white. */
+html.xapp[data-xapp-style="light"] {
+  --up: #0f766e;
+  --down: #b91c1c;
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+}
+html.xapp[data-xapp-style="light"] .acct-pills button.is-on,
+html.xapp[data-xapp-style="light"] .pnl-ranges button.is-on {
+  color: #115e59;
+}
+html.xapp[data-xapp-style="light"] .sheet-chg.down,
+html.xapp[data-xapp-style="light"] .ohlc-chg[data-dir="down"],
+html.xapp[data-xapp-style="light"] .ohlc-row[data-dir="down"] .ohlc-c,
+html.xapp[data-xapp-style="light"] .ohlc-row[data-dir="down"] .ohlc-chg,
+html.xapp[data-xapp-style="light"] .watch-chg.down {
+  color: #b91c1c;
+}
+html.xapp[data-xapp-style="light"] .sheet-chg.up,
+html.xapp[data-xapp-style="light"] .ohlc-chg[data-dir="up"],
+html.xapp[data-xapp-style="light"] .watch-chg.up {
+  color: #0f766e;
+}
+html.xapp[data-xapp-style] .tf-chips button {
+  color: var(--muted);
+}
+html.xapp[data-xapp-style] .tf-chips button.is-on,
+html.xapp[data-xapp-style] .trade-mode button.is-on {
+  color: var(--accent);
+}
+html.xapp[data-xapp-style="light"] .tf-chips button.is-on,
+html.xapp[data-xapp-style="light"] .trade-mode button.is-on {
+  color: #0f766e;
+}
+html.xapp[data-xapp-style="light"] .dex-badge.ok {
+  color: #0f766e;
+}
+html.xapp[data-xapp-style="light"] .dex-badge.warn {
+  color: #92400e;
+}
+html.xapp[data-xapp-style="light"] .scale-mode-menu span,
+html.xapp[data-xapp-style="light"] .scale-mode-check {
+  color: inherit;
+}
+html.xapp[data-xapp-style="light"] #scale-mode-menu .is-on,
+html.xapp[data-xapp-style="light"] .scale-mode-menu button.is-on {
+  color: #0f766e;
+}
+html.xapp[data-xapp-style="light"] .rwa-badge {
+  background: #1e40af;
+}
+html.xapp[data-xapp-style="light"] .mkt-badge.is-rwa {
+  color: #1d4ed8;
+  border-color: #1d4ed8;
+}
+html.xapp[data-xapp-style="light"] .dex-sign-main,
+html.xapp[data-xapp-style="light"] .dex-go {
+  background: linear-gradient(90deg, #0f766e, #6d28d9);
+  color: #ffffff;
+}
+html.xapp[data-xapp-style] #sheet-px,
+html.xapp[data-xapp-style] .sheet-px {
+  color: var(--up);
+}
+html.xapp[data-xapp-style="light"] input::placeholder,
+html.xapp[data-xapp-style="light"] textarea::placeholder {
+  color: #5b6380;
+  opacity: 1;
+}
+/* Placeholders: the browser default grey is too faint on the dark Xaman styles; muted colours pass AA. */
+html.xapp[data-xapp-style="dark"] input::placeholder,
+html.xapp[data-xapp-style="dark"] textarea::placeholder,
+html.xapp[data-xapp-style="moonlight"] input::placeholder,
+html.xapp[data-xapp-style="moonlight"] textarea::placeholder,
+html.xapp[data-xapp-style="royal"] input::placeholder,
+html.xapp[data-xapp-style="royal"] textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+/* Dark Xaman styles: white labels on the teal action buttons and the blue badge get darker fills; red change text gets a lighter red. */
+html.xapp[data-xapp-style="dark"] .dex-sign-main,
+html.xapp[data-xapp-style="moonlight"] .dex-sign-main,
+html.xapp[data-xapp-style="royal"] .dex-sign-main {
+  background: linear-gradient(90deg, #0f766e, #6d28d9);
+  color: #ffffff;
+}
+html.xapp[data-xapp-style="dark"] .dex-go:not(.sell),
+html.xapp[data-xapp-style="moonlight"] .dex-go:not(.sell),
+html.xapp[data-xapp-style="royal"] .dex-go:not(.sell),
+html.xapp[data-xapp-style="dark"] .dex-sign,
+html.xapp[data-xapp-style="moonlight"] .dex-sign,
+html.xapp[data-xapp-style="royal"] .dex-sign {
+  background: #0f766e;
+  color: #ffffff;
+}
+html.xapp[data-xapp-style="dark"] .rwa-badge:not(.is-bad),
+html.xapp[data-xapp-style="moonlight"] .rwa-badge:not(.is-bad),
+html.xapp[data-xapp-style="royal"] .rwa-badge:not(.is-bad) {
+  background: #1d4ed8;
+}
+html.xapp[data-xapp-style="moonlight"] .sheet-chg.down,
+html.xapp[data-xapp-style="royal"] .sheet-chg.down,
+html.xapp[data-xapp-style="dark"] .sheet-chg.down,
+html.xapp[data-xapp-style="moonlight"] .sheet-chg.down,
+html.xapp[data-xapp-style="royal"] .sheet-chg.down,
+html.xapp[data-xapp-style="dark"] .sheet-chg.down,
+html.xapp[data-xapp-style="moonlight"] .ohlc-chg[data-dir="down"],
+html.xapp[data-xapp-style="royal"] .ohlc-chg[data-dir="down"],
+html.xapp[data-xapp-style="moonlight"] .ohlc-row[data-dir="down"] .ohlc-c,
+html.xapp[data-xapp-style="royal"] .ohlc-row[data-dir="down"] .ohlc-c {
+  color: #fca5a5;
+}
+html.xapp[data-xapp-style] .pay-chips button.is-max {
+  background: #14b8a6;
+  color: #041311;
+  border-color: #14b8a6;
+}
+html.xapp[data-xapp-style="moonlight"] #ohlc-legend.is-compact .ohlc-chg[data-dir="down"],
+html.xapp[data-xapp-style="royal"] #ohlc-legend.is-compact .ohlc-chg[data-dir="down"],
+html.xapp[data-xapp-style="dark"] #ohlc-legend.is-compact .ohlc-chg[data-dir="down"] {
+  color: #fca5a5;
+}
+
+/* Xaman styles: generated letter icons get a slightly darker fill so the white letter passes 4.5:1 for every hue. */
+html.xapp[data-xapp-style] .asset-icon:not(.has-img) {
+  background: color-mix(in srgb, var(--asset-icon-bg, var(--btn)) 82%, #000000);
+}
+
+/* LIGHT: account summary card (.acct-card) and profit/loss colours made for dark panels get readable colours on the light panel. Colours only. */
+html.xapp[data-xapp-style="light"] {
+  --hold-profit: #3f6212;
+  --hold-loss: #b91c1c;
+}
+html.xapp[data-xapp-style="light"] .acct-worth.up[data-acct-stat="realized"] strong,
+html.xapp[data-xapp-style="light"] .acct-worth.up[data-acct-stat="unrealized"] strong,
+html.xapp[data-xapp-style="light"] .acct-worth.up[data-acct-stat="potential"] strong,
+html.xapp[data-xapp-style="light"] .pnl-total.up,
+html.xapp[data-xapp-style="light"] .pnl-split .up,
+html.xapp[data-xapp-style="light"] .pnl-token .up {
+  color: #0f766e;
+}
+html.xapp[data-xapp-style="light"] .acct-worth.down[data-acct-stat="realized"] strong,
+html.xapp[data-xapp-style="light"] .acct-worth.down[data-acct-stat="unrealized"] strong,
+html.xapp[data-xapp-style="light"] .acct-worth.down[data-acct-stat="potential"] strong,
+html.xapp[data-xapp-style="light"] .pnl-total.down,
+html.xapp[data-xapp-style="light"] .pnl-split .down,
+html.xapp[data-xapp-style="light"] .pnl-token .down,
+html.xapp[data-xapp-style="light"] .acct-worth.down,
+html.xapp[data-xapp-style="light"] .acct-gain.down {
+  color: #b91c1c;
+}
+html.xapp[data-xapp-style="light"] .acct-unpriced,
+html.xapp[data-xapp-style="light"] .pnl-split span,
+html.xapp[data-xapp-style="light"] .pnl-count {
+  color: var(--muted);
+}
+html.xapp[data-xapp-style="light"] .hold-main span.hold-worth,
+html.xapp[data-xapp-style="light"] .ord-get b,
+html.xapp[data-xapp-style="light"] .dex-spread strong,
+html.xapp[data-xapp-style="light"] .spend-max {
+  color: #0f766e;
+}
+html.xapp[data-xapp-style="light"] .pnl-k,
+html.xapp[data-xapp-style="light"] .ord-head p,
+html.xapp[data-xapp-style="light"] .ord-get span,
+html.xapp[data-xapp-style="light"] .ord-th,
+html.xapp[data-xapp-style="light"] .dex-custody,
+html.xapp[data-xapp-style="light"] .dex-spread {
+  color: var(--muted);
+}
+
+/* xApp: data lives in the Xaman user store, so the browser file backup buttons are hidden. */
+html.xapp #settings-export,
+html.xapp #settings-import,
+html.xapp #chart-menu [data-chart-menu="export"],
+html.xapp #chart-menu [data-chart-menu="import"] {
+  display: none !important;
+}
+
+/* xApp: no image export and no templates section, so the Settings menu has no empty labels. */
+html.xapp #settings-save-template,
+html.xapp #settings-png,
+html.xapp #settings-png-copy,
+html.xapp #settings-templates {
+  display: none !important;
+}
+
+/* xApp: the divider above Export data would otherwise double up with the one below the templates. */
+html.xapp #settings-menu .settings-sep:has(+ #settings-export) {
+  display: none !important;
+}
+
+/* AMM redesign: cards, pills and pool card follow the chosen Xaman style. Colours only. */
+html.xapp[data-xapp-style] .amm-mode-tabs,
+html.xapp[data-xapp-style] .amm-asset-tabs {
+  background: var(--bar);
+  border-color: var(--border);
+}
+html.xapp[data-xapp-style] .amm-mode-tabs button,
+html.xapp[data-xapp-style] .amm-asset-tabs button,
+html.xapp[data-xapp-style] .amm-slider-head {
+  color: var(--text);
+}
+html.xapp[data-xapp-style] .amm-mode-tabs button.is-on {
+  background: #0f766e;
+  color: #ffffff;
+}
+html.xapp[data-xapp-style] .amm-asset-tabs button.is-on {
+  background: var(--panel);
+  border-color: #0f766e;
+  color: var(--text);
+}
+html.xapp[data-xapp-style="light"] .amm-asset-tabs button.is-on {
+  border-color: #0f766e;
+  color: #0f766e;
+}
+html.xapp[data-xapp-style] .amm-quick {
+  border-color: var(--border);
+  color: var(--text);
+}
+html.xapp[data-xapp-style] .amm-quick.is-max {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #0f766e;
+}
+html.xapp[data-xapp-style] .amm-pool-card {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+html.xapp[data-xapp-style] .amm-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, #14b8a6 var(--amm-fill), var(--border) var(--amm-fill));
+}
+html.xapp[data-xapp-style] .amm-slider::-moz-range-track {
+  background: var(--border);
+}
+html.xapp[data-xapp-style] .amm-slider::-webkit-slider-thumb,
+html.xapp[data-xapp-style] .amm-slider::-moz-range-thumb {
+  border-color: var(--bg);
+}
+
+/* Swap slippage row follows the chosen Xaman style (LIGHT, DARK, MOONLIGHT, ROYAL). Colours only. */
+html.xapp[data-xapp-style] .trade-form[data-dex-form="swap"] > .swap-slip { background: var(--surface, var(--bg)); border-color: var(--border); }
+html.xapp[data-xapp-style] .swap-slip .swap-slip-row { color: var(--muted); }
+html.xapp[data-xapp-style] .trade-form[data-dex-form="trade"] .swap-slip { background: var(--surface, var(--bg)); border-color: var(--border); }
+html.xapp[data-xapp-style] .swap-slip-field { background: var(--bg); border-color: var(--border); color: var(--text); }
+html.xapp[data-xapp-style] .swap-slip-field:focus-within { border-color: var(--accent, #2dd4bf); }
+html.xapp[data-xapp-style="light"] .swap-slip-warn { color: #92400e; }
+html.xapp[data-xapp-style="light"] .swap-slip-warn.is-strong { color: #b91c1c; }
+
+/* Activity → AMM pools list follows the chosen Xaman style (LIGHT, DARK, MOONLIGHT, ROYAL). Colours only. */
+html.xapp[data-xapp-style] .acct-lp-row { background: var(--panel); border-color: var(--border); color: var(--text); }
+html.xapp[data-xapp-style] .acct-lp-ph { background: var(--btn); color: var(--muted); }
+html.xapp[data-xapp-style] .acct-lp-go { color: var(--muted); }

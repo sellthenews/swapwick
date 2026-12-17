@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Swapwick contributors
 
+import { orientStablecoinPair } from '../usd-stable';
 import { XAHAU_DEFAULT_PAIR, XRPL_DEFAULT_PAIR, decodeXrplCurrency, type DexPairRef } from '../sources/ledger-tokens';
 
 export interface TrustLineRef {
@@ -34,13 +35,13 @@ export function walletTokenPairs(catalog: DexPairRef[], lines: TrustLineRef[], n
     const key = trustLineKey(pair.base, pair.baseIssuer);
     if (!wanted.has(key) || seen.has(key)) continue;
     seen.add(key);
-    matched.push(pair);
+    matched.push(orientStablecoinPair(pair));
   }
   const extra: DexPairRef[] = [];
   for (const [key, line] of wanted) {
     if (seen.has(key)) continue;
     const networkId = native === 'XAH' ? 'xahau' : 'xrpl';
-    extra.push({
+    extra.push(orientStablecoinPair({
       id: `book:${networkId}:${line.code}.${line.issuer}_${native}`,
       networkId,
       kind: 'book',
@@ -49,8 +50,24 @@ export function walletTokenPairs(catalog: DexPairRef[], lines: TrustLineRef[], n
       quote: native,
       native: `${line.code}.${line.issuer}_${native}`,
       baseIssuer: line.issuer,
-    });
+    }));;
   }
   const head = native === 'XRP' ? { ...XRPL_DEFAULT_PAIR, label: 'XRP' } : { ...XAHAU_DEFAULT_PAIR, label: 'XAH' };
-  return [head, ...matched, ...extra];
+  // RLUSD held by the wallet becomes the same XRP/RLUSD pool as the XRP head row: show XRP only once.
+  return dedupeTokenPairs([head, ...matched, ...extra]);
+}
+
+/**
+ * A connected wallet lists XRP first (label "XRP", the XRP/RLUSD pool) and, when it holds RLUSD, the RLUSD row
+ * oriented to the same XRP/RLUSD pool. Keep the first row of each pair id so XRP shows only once.
+ */
+export function dedupeTokenPairs(pairs: DexPairRef[]): DexPairRef[] {
+  const seen = new Set<string>();
+  const out: DexPairRef[] = [];
+  for (const pair of pairs) {
+    if (seen.has(pair.id)) continue;
+    seen.add(pair.id);
+    out.push(pair);
+  }
+  return out;
 }

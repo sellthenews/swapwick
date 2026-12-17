@@ -1,0 +1,7 @@
+/* xApp only: Trade/Handel, Activity, Tokens and Favourites panels stop above the policy row, even when it wraps to two lines at 360px. */
+html.xapp[data-xapp-tab="trade"] #app #dex-panel,
+html.xapp[data-xapp-tab="activity"] #app #dex-panel,
+html.xapp[data-xapp-tab="tokens"] #app #sidebar #side-watch,
+html.xapp[data-xapp-tab="stars"] #app #sidebar #side-watch {
+  bottom: calc(var(--xapp-bottom) + max(44px, var(--xapp-foot, 44px))) !important;
+}
