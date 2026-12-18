@@ -21,7 +21,7 @@ function memStore() {
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: memStore() });
 Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: memStore() });
 if (typeof (globalThis as { location?: unknown }).location === 'undefined') {
-  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://swapwick-dev.pages.dev/') });
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://preview.example.com/') });
 }
 
 const { dex } = await import('../src/sources/dex');
