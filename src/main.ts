@@ -47,7 +47,7 @@ import { DEX_NETWORKS, getDexNetwork, loadDexNetworkId, saveDexNetworkId, saveDe
 import { ledgerUsesSingleProxy, onLedgerRetry } from './sources/ledger-rpc';
 import { snapshotRawMid } from './dex/market-snapshot';
 import { beginCandleLoad, endCandleLoad, releaseLiveBookShell } from './sources/candle-priority';
-import { isValidCandle } from './sources/aggregate';
+import { bucketStart, isValidCandle } from './sources/aggregate';
 import { lookupSymbol } from './sources/catalog';
 import type { Candle, IntervalId, PairId } from './sources';
 import { assetIconHtml, hydrateAssetIcons } from './asset-icon';
@@ -473,6 +473,9 @@ function activateTool(tool: Tool): void {
 function setChartInterval(id: IntervalId): void {
   if (!isIntervalId(id) || id === intervalId) return;
   intervalId = id;
+  // Show the newest candles of the new interval at the default zoom. Keeping the
+  // previous logical range could land past the end of a shorter series (e.g. 1h -> 1W).
+  fitNextLoad = true;
   persistLayout();
   fillIntervals();
   void loadChart();
@@ -1654,8 +1657,9 @@ async function loadChart(): Promise<void> {
     const pair = lookupDexPair(pairId);
       const mid = pair ? await snapshotRawMid(pair) : null;
     if (seq === loadSeq && mid != null && mid > 0 && !lastCandles.length) {
-      const step = intervalSeconds(intervalId) ?? 86_400;
-      const time = Math.floor(Date.now() / 1000 / step) * step;
+      // Bucket of the current interval (Monday for 1W, the 1st for 1M), so the
+      // placeholder lines up with the candles that replace it.
+      const time = bucketStart(Math.floor(Date.now() / 1000), intervalId);
       applyPriceData([{ time, open: mid, high: mid, low: mid, close: mid, volume: 0 }], true);
       drawings.setContext(src.id, pairId);
       setReady(true);
