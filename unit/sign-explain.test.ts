@@ -7,19 +7,32 @@ import { readFileSync } from 'node:fs';
 
 const panel = readFileSync(new URL('../src/dex/panel.ts', import.meta.url), 'utf8');
 
-test('xApp: Trade and Swap show a review first; the Xaman sheet opens only from its confirm button', () => {
-  const stops = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n\s*if \(xappActive\(\)\) return;\n\s*void sign\(\);/g) ?? [];
-  assert.equal(stops.length, 2, 'previewTrade and previewSwap stop before sign() in the xApp');
-  assert.match(panel, /data-sign-explain/);
-  assert.match(panel, /data-sign-cancel/);
-  assert.match(panel, /if \(xappActive\(\) && preview\.explain\) return explainReview\(\);/);
+test('xApp: Trade (Market and Limit) and Swap sign in one click; the main button opens the Xaman sheet directly', () => {
+  const stops = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n\s*if \(xappActive\(\)\) return;/g) ?? [];
+  assert.equal(stops.length, 0, 'previewTrade and previewSwap no longer stop before sign() in the xApp');
+  const direct = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n(?:\s*\/\/[^\n]*\n)?\s*if \(xappActive\(\) && preview\) preview\.direct = true;\n\s*void sign\(\);/g) ?? [];
+  assert.equal(direct.length, 2, 'previewTrade and previewSwap go straight to sign()');
+  // No second "Sign in Xaman" / "Cancel" review card for Trade and Swap.
+  assert.doesNotMatch(panel, /data-sign-explain/);
+  assert.doesNotMatch(panel, /function explainReview/);
+  assert.match(panel, /if \(preview\.orderType === 'limit' \|\| preview\.orderType === 'market'\) return bareReview\(\);/);
+  // The main button of Trade and Swap still runs the same build + checks before signing.
+  assert.match(panel, /if \(form\.dataset\.dexForm === 'trade'\) void previewTrade\(form\);/);
+  assert.match(panel, /else if \(form\.dataset\.dexForm === 'swap'\) void previewSwap\(form\);/);
 });
 
-test('the xApp review lines are translated keys, not hard-coded English', () => {
-  const block = panel.slice(panel.indexOf('function explainReview'));
-  assert.ok(block.length > 100);
-  for (const key of ['dex.preview', 'dex.sign', 'dex.cancel']) assert.ok(panel.includes(`t('${key}')`), key);
-  for (const key of ['dex.slippage', 'dex.limitNote', 'dex.marketNote', 'xapp.oneSign', 'dex.youPay', 'dex.youReceive']) assert.ok(panel.includes(`t('${key}')`), key);
+test('xApp: a blocking problem in Trade or Swap stays visible under the main button after the direct attempt', () => {
+  const direct = panel.slice(panel.indexOf('if (preview?.direct) {'), panel.indexOf('if (!preview && slipFail'));
+  assert.match(direct, /preview\.orderType === 'limit' \|\| preview\.orderType === 'market'/);
+  assert.match(direct, /reviewProblem\(\)/);
+  assert.match(direct, /dex-warn/);
+  assert.match(direct, /signNote/);
+});
+
+test('AMM keeps its own one-click direct signing, and the trust-line review stays as it was', () => {
+  assert.match(panel, /async function signAmmDirect\(/);
+  assert.match(panel, /direct: true \}/);
+  assert.match(panel, /if \(xappActive\(\) && isTrustAddPreview\(\)\) return trustAddReview\(\);/);
 });
 
 test('fees branch: the xApp review card and the xApp AMM/trust previews say Swapwick charges no fee', () => {

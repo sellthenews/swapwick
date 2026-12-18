@@ -810,23 +810,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return `<div class="dex-note" role="status">${signNote}</div>`;
   }
 
-  function explainReview(): string {
-    if (!preview) return '';
-    const problem = signing ? '' : reviewProblem();
-    const s = xamanState();
-    const blocked = Boolean(problem) || Boolean(preview.trust && account && !hasLine(preview.trust));
-    const signLabel = !s.configured ? t('dex.xamanNotReady') : !s.account ? t('dex.sign') : t('dex.sign');
-    return `<div class="dex-preview" role="region" aria-label="${escapeHtml(t('dex.preview'))}" data-sign-explain>
-      <h3>${escapeHtml(t('dex.preview'))}</h3>
-      <ul>${(preview.explain ?? preview.summary).concat(ledger === 'xahau' ? [t('dex.netXahau')] : []).map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
-      ${preview.warn.map((w) => `<p class="dex-warn">${escapeHtml(w)}</p>`).join('')}
-      ${problem ? `<p class="dex-warn" role="status">${escapeHtml(problem)}</p>` : ''}
-      <button type="button" class="dex-sign" data-dex-sign ${signing || blocked || !(s.configured && s.account) ? 'disabled' : ''}>${escapeHtml(signLabel)}</button>
-      <button type="button" class="dex-mini" data-sign-cancel style="display:block;width:100%;margin-top:8px;min-height:44px;font-size:16px" ${signing ? 'disabled' : ''}>${escapeHtml(t('dex.cancel'))}</button>
-      ${signNote ? `<div class="dex-note" role="status">${signNote}</div>` : ''}
-    </div>`;
-  }
-
   /** A TrustSet that adds a line (limit above 0), not one that removes it. */
   function isTrustAddPreview(): boolean {
     if (preview?.tx.TransactionType !== 'TrustSet') return false;
@@ -869,6 +852,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     // AMM: one click signs straight in Xaman; only the status note (and a missing trust line) shows under the button.
     if (preview?.direct) {
       const trust = preview.trust && (!account || !hasLine(preview.trust)) ? preview.trust : null;
+      // Trade and Swap in the xApp: same one-click flow as AMM, but a blocking problem stays visible under the button.
+      if (!trust && (preview.orderType === 'limit' || preview.orderType === 'market')) {
+        const problem = signing ? '' : reviewProblem();
+        return `${problem ? `<p class="dex-warn" role="status">${escapeHtml(problem)}</p>` : ''}${signNote ? `<div class="dex-note" role="status">${signNote}</div>` : ''}`;
+      }
       if (trust) {
         const reserveN = account?.reserveInc && account.reserveInc > 0 ? account.reserveInc : 0.2;
         return `<div class="dex-note trust-need" role="status"><p class="tok-line">${assetIcon(trust)}<span>${escapeHtml(t('dex.noTrust', { code: code(trust) }))}</span></p><p>${escapeHtml(t('dex.lineReserve', { n: fmt(reserveN), code: NATIVE[ledger] }))}</p><button type="button" class="dex-mini" data-trust-sign>${escapeHtml(t('dex.addLine', { code: code(trust) }))}</button></div>${signNote ? `<div class="dex-note" role="status">${signNote}</div>` : ''}`;
@@ -877,11 +865,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
     if (!preview && slipFail && slipFail.tab === tab && (tab === 'swap' || (tab === 'trade' && orderType === 'market'))) return slipFailHtml();
     if (!preview) return signNote ? `<p class="dex-note" role="status">${signNote}</p>` : '';
-    if (preview.orderType === 'limit' || preview.orderType === 'market') {
-      // xApp: Trade and Swap stop here first, with a plain-language review and its own confirm button.
-      if (xappActive() && preview.explain) return explainReview();
-      return bareReview();
-    }
+    // Trade and Swap: no review card. The main button opens the Xaman sign sheet directly (one click).
+    if (preview.orderType === 'limit' || preview.orderType === 'market') return bareReview();
     if (xappActive() && isTrustAddPreview()) return trustAddReview();
     const s = xamanState();
     const blocked = preview.tx.TransactionType === 'Payment' && swapRiskBlocked();
@@ -2801,7 +2786,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
     };
     if (!publish() || seq !== reviewSeq || reviewProblem()) return;
-    if (xappActive()) return;
+    // xApp and web alike: the main "Sign in Xaman" tap opens the Xaman sign sheet right away.
+    if (xappActive() && preview) preview.direct = true;
     void sign();
   }
 
@@ -2906,7 +2892,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
     };
     if (!publish() || seq !== reviewSeq || reviewProblem()) return;
-    if (xappActive()) return;
+    // xApp and web alike: the main "Sign in Xaman" tap opens the Xaman sign sheet right away.
+    if (xappActive() && preview) preview.direct = true;
     void sign();
   }
 
