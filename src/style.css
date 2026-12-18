@@ -5092,10 +5092,6 @@ html:not(.xapp) .dex-tabs button[data-dex-tab="amm"] { order: 5; }
   pointer-events: none;
 }
 
-.dex-lvl.is-empty:hover {
-  background: transparent;
-}
-
 .dex-lvl.ask::before {
   background: var(--down);
 }
@@ -5104,9 +5100,6 @@ html:not(.xapp) .dex-tabs button[data-dex-tab="amm"] { order: 5; }
   background: var(--up);
 }
 
-.dex-lvl:hover {
-  background: var(--btn-hover);
-}
 
 .dex-spread {
   display: flex;

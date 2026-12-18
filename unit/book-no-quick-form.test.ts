@@ -21,3 +21,11 @@ test('the other trade forms stay wired', () => {
   assert.match(panel, /kind === 'trade'/);
   assert.match(panel, /kind === 'swap'/);
 });
+
+test('Arkusz order book rows are plain display divs, not buttons', () => {
+  assert.match(panel, /<div class="dex-lvl \$\{kind\} is-empty" data-book-row=/);
+  assert.doesNotMatch(panel, /<button[^>]*class="dex-lvl/);
+  assert.doesNotMatch(panel, /\.disabled = (true|false);\s*\n\s*el\.(removeAttribute\('data-price'\)|dataset\.price)/);
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.dex-lvl[^{]*:hover/);
+});

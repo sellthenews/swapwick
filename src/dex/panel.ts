@@ -511,7 +511,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   let bookPaintTimer: number | undefined;
 
   function bookRowHtml(kind: 'ask' | 'bid', index: number): string {
-    return `<button type="button" class="dex-lvl ${kind} is-empty" data-book-row="${kind}-${index}" disabled><span></span><span></span></button>`;
+    return `<div class="dex-lvl ${kind} is-empty" data-book-row="${kind}-${index}"><span></span><span></span></div>`;
   }
 
   function bookHtml(): string {
@@ -541,14 +541,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const max = Math.max(1, ...asks.map((l) => l.size), ...bids.map((l) => l.size));
     const fill = (kind: 'ask' | 'bid', levels: { price: number; size: number }[], padTop: boolean): void => {
       for (let i = 0; i < BOOK_ROWS; i++) {
-        const el = host.querySelector<HTMLButtonElement>(`[data-book-row="${kind}-${i}"]`);
+        const el = host.querySelector<HTMLElement>(`[data-book-row="${kind}-${i}"]`);
         if (!el) return;
         const slot = padTop ? i - (BOOK_ROWS - levels.length) : i;
         const level = slot >= 0 ? levels[slot] : undefined;
         const cells = el.querySelectorAll('span');
         if (!level) {
           el.classList.add('is-empty');
-          el.disabled = true;
           el.removeAttribute('data-price');
           el.style.setProperty('--w', '0%');
           if (cells[0]) cells[0].textContent = '';
@@ -556,7 +555,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           continue;
         }
         el.classList.remove('is-empty');
-        el.disabled = false;
         el.dataset.price = String(level.price);
         el.style.setProperty('--w', `${Math.round((level.size / max) * 100)}%`);
         if (cells[0]) cells[0].textContent = fmt(level.price);
