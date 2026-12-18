@@ -57,3 +57,53 @@ html.xapp[data-xapp-tab="tokens"] #app #sidebar #side-watch,
 html.xapp[data-xapp-tab="stars"] #app #sidebar #side-watch {
   bottom: var(--xapp-bottom) !important;
 }
+
+/* xApp only: invisible 40x40 touch areas for small controls; the visible look stays unchanged. */
+html.xapp .sym-star,
+html.xapp #sym-modal-close,
+html.xapp #sym-cats button,
+html.xapp[data-xapp-tab="chart"] #app .xapp-chart-search,
+html.xapp #amm-pools-switch button,
+html.xapp span.token-pill,
+html.xapp .swap-slip-field,
+html.xapp .dex-watch button[type="submit"] {
+  position: relative;
+}
+html.xapp .sym-star::after,
+html.xapp #sym-modal-close::after,
+html.xapp #sym-cats button::after,
+html.xapp[data-xapp-tab="chart"] #app .xapp-chart-search::after,
+html.xapp #amm-pools-switch button::after,
+html.xapp span.token-pill::after,
+html.xapp .swap-slip-field::after,
+html.xapp .dex-watch button[type="submit"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: max(100%, 40px);
+  transform: translate(-50%, -50%);
+}
+
+/* Scale button (A ▾): its 40px ::before was clipped at the bottom by #chart-wrap, so the hit area extends upward only. */
+html.xapp #scale-btns .scale-mode-btn::before {
+  top: auto;
+  bottom: 0;
+  transform: translate(-50%, 0);
+}
+
+/* Amount inputs are transparent (no background or border): the input box grows to 40px and negative margins cancel the growth. */
+html.xapp .pay-row input {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-top: -3px;
+  margin-bottom: -3px;
+  box-sizing: border-box;
+  min-height: 40px;
+}
+
+/* Category buttons: the scroll container clipped the invisible hit area. */
+html.xapp #sym-cats.sym-tabs {
+  overflow: visible;
+}
