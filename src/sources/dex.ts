@@ -142,6 +142,14 @@ export function defaultPairsForNetwork(networkId: string): PairDef[] {
 
 const NATIVE_IDS = ['1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1M'] as const;
 
+/**
+ * Resolutions GeckoTerminal really serves. 30m is fetched as 15m, and 1W / 1M as
+ * daily bars, so those must be aggregated afterwards (30m, 1W and 1M used to be
+ * listed as native and came back as 15m / daily candles).
+ */
+const GECKO_NATIVE_IDS = ['1m', '5m', '15m', '1h', '4h', '1D'] as const;
+
+
 function bucketSeconds(interval: string): number {
   if (interval === '1M') return 30 * 86400;
   return intervalSeconds(interval) ?? 86400;
@@ -240,11 +248,11 @@ async function poolAccount(network: DexNetwork, pair: DexPairRef): Promise<strin
 }
 
 /** OHLC from AMM swaps. A native quote (XRP, XAH) is expressed as native per token. */
-async function candlesFromPool(network: DexNetwork, pair: DexPairRef, step: number, pages: number): Promise<Candle[]> {
+async function candlesFromPool(network: DexNetwork, pair: DexPairRef, interval: IntervalId, pages: number): Promise<Candle[]> {
   const account = await poolAccount(network, pair);
   if (!account) return [];
   const txs = await fetchAmmAccountTx(network, account, pages);
-  let candles = aggregateTrades(tradesFromAccountTx(txs, account, network.native), step);
+  let candles = aggregateTrades(tradesFromAccountTx(txs, account, network.native), bucketSeconds(interval), interval);
   if (quoteIsNative(pair, network.native)) candles = invertCandles(candles);
   return candles;
 }
@@ -254,7 +262,7 @@ async function candlesFromPool(network: DexNetwork, pair: DexPairRef, step: numb
  * token per XAH. The feed gives `base_amount` in the token and `counter_amount` in XAH;
  * `rate` is the inverse.
  */
-async function candlesFromXahauBook(pair: DexPairRef, step: number): Promise<Candle[]> {
+async function candlesFromXahauBook(pair: DexPairRef, interval: IntervalId): Promise<Candle[]> {
   const url = xahauExchangesUrl(pair);
   if (!url) return [];
   const res = await fetch(url, { headers: { Accept: 'application/json' } });
@@ -268,11 +276,10 @@ async function candlesFromXahauBook(pair: DexPairRef, step: number): Promise<Can
     const volume = Number(row.counter_amount);
     trades.push({ time, price, volume: Number.isFinite(volume) && volume > 0 ? volume : 0 });
   }
-  return aggregateTrades(trades, step);
+  return aggregateTrades(trades, bucketSeconds(interval), interval);
 }
 
 async function fetchLedgerCandles(network: DexNetwork, pair: DexPairRef, interval: IntervalId, opts?: CandleQuery): Promise<Candle[]> {
-  const step = bucketSeconds(interval);
   const slow = ledgerUsesSingleProxy();
   const pages = slow ? 1 : opts?.before != null ? 2 : 3;
   // GeckoTerminal OHLCV is the continuous trade series the chart used before the
@@ -281,19 +288,23 @@ async function fetchLedgerCandles(network: DexNetwork, pair: DexPairRef, interva
   let candles: Candle[] = [];
   if (xahauExchangesUrl(pair)) {
     try {
-      const book = await candlesFromXahauBook(pair, step);
-      if (book.length >= 2) candles = book;
+      const book = await candlesFromXahauBook(pair, interval);
+      // One candle is valid too (e.g. 1M on a market with a few days of trades).
+      if (book.length >= 1) candles = book;
     } catch {
       /* the order book still prices the header */
     }
   }
   if (pair.address) {
     const fromGecko = await fetchCandlesPreferringGecko(pair, interval, opts);
-    if (fromGecko && fromGecko.length >= 2) candles = fromGecko;
+    // Daily history from GeckoTerminal covers at most ~6 months, so 1W / 1M would
+    // show only ~26 weeks / ~7 months. The Xahau trade feed reaches years back.
+    const keepBook = candles.length >= 2 && (interval === '1W' || interval === '1M');
+    if (fromGecko && fromGecko.length >= 1 && !keepBook) candles = fromGecko;
   }
   if (candles.length < 2) {
     try {
-      const pool = await candlesFromPool(network, pair, step, pages);
+      const pool = await candlesFromPool(network, pair, interval, pages);
       if (pool.length > candles.length) candles = pool;
     } catch {
       /* keep whatever GeckoTerminal already returned */
@@ -308,11 +319,12 @@ async function fetchLedgerCandles(network: DexNetwork, pair: DexPairRef, interva
 
 async function fetchGtCandles(pair: DexPairRef, interval: IntervalId, opts?: CandleQuery): Promise<Candle[]> {
   if (!pair.address) throw new Error('Missing pool address');
-  const srcId = sourceIntervalFor(NATIVE_IDS, interval) ?? interval;
+  const srcId = sourceIntervalFor(GECKO_NATIVE_IDS, interval) ?? interval;
   // Polls only need the last bars. Ask upstream for just enough source bars to rebuild them.
   let bars = 1000;
   if (opts?.limit && opts.limit <= 5 && opts.before === undefined) {
-    const ratio = Math.max(1, Math.ceil((intervalSeconds(interval) ?? 86400) / Math.max(1, intervalSeconds(srcId) ?? 86400)));
+    const targetSec = interval === '1M' ? 31 * 86400 : intervalSeconds(interval) || 86400;
+    const ratio = Math.max(1, Math.ceil(targetSec / Math.max(1, intervalSeconds(srcId) || 86400)));
     bars = Math.min(1000, (opts.limit + 1) * ratio);
   }
   const { fetchGeckoOhlcv } = await geckoApi();

@@ -23,6 +23,7 @@ import { pairIdentityKey } from './sources/ledger-tokens';
 import { pairVerificationBadge } from './dex/token-verification';
 import { isStarredPair, toggleStarredPair } from './stars';
 import { isKeptMarket } from './state-version';
+import { categoryResults } from './token-categories';
 
 
 function escapeHtml(value: string): string {
@@ -42,7 +43,7 @@ function isTextField(el: EventTarget | null): boolean {
 }
 
 
-export type SymbolTab = 'dex' | 'xrpl' | 'xahau';
+export type SymbolTab = 'dex' | 'xrpl' | 'xahau' | 'rwa' | 'stablecoin';
 
 const RECENT_KEY = 'opencharts:sym-recent';
 const RECENT_MAX = 8;
@@ -111,6 +112,8 @@ export function initSymbolSearch(opts: {
 
   /** Search tabs follow the app switch (web) or Xaman's network (xApp). */
   function followAppNetwork(): void {
+    // RWA and Stablecoin are XRPL categories: keep them while the app stays on XRPL.
+    if ((tab === 'rwa' || tab === 'stablecoin') && dexNetworkId() !== 'xahau') return;
     const id = dexNetworkId() === 'xahau' ? 'xahau' : 'xrpl';
     const changed = tab !== id || src !== `dex:${id}`;
     tab = id;
@@ -123,7 +126,7 @@ export function initSymbolSearch(opts: {
   }
 
   function effective(): { filter: SourceFilter; category: CategoryFilter } {
-    if (tab === 'dex' || tab === 'xrpl' || tab === 'xahau') return { filter: 'dex', category: 'all' };
+    if (tab === 'dex' || tab === 'xrpl' || tab === 'xahau' || tab === 'rwa' || tab === 'stablecoin') return { filter: 'dex', category: 'all' };
     const filter = (src.startsWith('dex:') ? 'all' : src) as SourceFilter;
     return { filter, category: tab === 'crypto' ? 'crypto' : tab === 'stocks' ? 'stocks' : 'all' };
   }
@@ -142,13 +145,17 @@ export function initSymbolSearch(opts: {
       el.classList.toggle('is-active', on);
       el.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    // RWA and Stablecoin lists are XRPL only.
+    opts.tabs.querySelectorAll<HTMLElement>('[data-sym-cat="rwa"], [data-sym-cat="stablecoin"]').forEach((el) => {
+      el.hidden = dexNetworkId() === 'xahau';
+    });
     if (sectorWrap) sectorWrap.hidden = true;
     fillSourceOptions();
   }
 
   function setTab(next: SymbolTab): void {
-    tab = next === 'xahau' ? 'xahau' : next === 'dex' ? 'dex' : 'xrpl';
-    if (tab === 'xrpl') src = 'dex:xrpl';
+    tab = next === 'xahau' ? 'xahau' : next === 'dex' ? 'dex' : next === 'rwa' || next === 'stablecoin' ? next : 'xrpl';
+    if (tab === 'xrpl' || tab === 'rwa' || tab === 'stablecoin') src = 'dex:xrpl';
     else if (tab === 'xahau') src = 'dex:xahau';
     else if (!src.startsWith('dex:')) src = 'dex:xrpl';
     paintControls();
@@ -389,10 +396,13 @@ export function initSymbolSearch(opts: {
     const { filter, category } = effective();
     const limit = 100;
     const local = searchSymbols(opts.input.value, filter, items, limit, category, sector).filter(onThisNetwork);
+    const categoryRows = categoryResults(tab, q, dexNetworkId());
     const loaded = items.length > 0;
     const remoteDex = loaded && dexFor === q && dexNet === dexNetworkId() ? dexHits : [];
 
-    visible = remoteDex.length ? mergeHits(remoteDex, local) : local;
+    if (tab === 'rwa' || tab === 'stablecoin') visible = categoryRows;
+    else visible = remoteDex.length ? mergeHits(remoteDex, local) : local;
+    if (categoryRows.length && tab !== 'rwa' && tab !== 'stablecoin') visible = mergeHits(categoryRows, visible);
     const native = dexNetworkId() === 'xahau' ? 'XAH' : 'XRP';
     visible = pinNativeFirst(visible, (item) => {
       if (item.sourceId !== 'dex') return false;

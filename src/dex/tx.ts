@@ -211,15 +211,26 @@ export function buildAmmDeposit(
   account: string,
   a: Asset,
   b: Asset,
-  amountA: number,
+  amountA: number | null,
   amountB: number | null,
 ): TxJson {
   const ledger: LedgerId = 'xrpl';
-  const tx = base('AMMDeposit', account, ledger, amountB != null ? AMM_DEPOSIT_FLAGS.twoAsset : AMM_DEPOSIT_FLAGS.singleAsset);
+  const hasA = amountA != null && amountA > 0;
+  const hasB = amountB != null && amountB > 0;
+  if (!hasA && !hasB) throw new Error('Amount must be greater than zero');
+  const two = hasA && hasB;
+  const tx = base('AMMDeposit', account, ledger, two ? AMM_DEPOSIT_FLAGS.twoAsset : AMM_DEPOSIT_FLAGS.singleAsset);
+  // Asset and Asset2 only identify the pool; for tfSingleAsset, Amount names the one asset deposited.
   tx.Asset = ammAsset(a, ledger);
   tx.Asset2 = ammAsset(b, ledger);
-  tx.Amount = amount(a, amountA, ledger);
-  if (amountB != null) tx.Amount2 = amount(b, amountB, ledger);
+  if (two) {
+    tx.Amount = amount(a, amountA!, ledger);
+    tx.Amount2 = amount(b, amountB!, ledger);
+  } else if (hasA) {
+    tx.Amount = amount(a, amountA!, ledger);
+  } else {
+    tx.Amount = amount(b, amountB!, ledger);
+  }
   return tx;
 }
 

@@ -3,6 +3,11 @@
 
 import './storage';
 import type { Candle, IntervalId, PairId } from './sources';
+import { bucketStart } from './sources/aggregate';
+
+/** Bump when stored candles for some interval become invalid (older builds saved
+ * 15m bars under 30m and daily bars under 1W / 1M). */
+export const CANDLE_CACHE_VERSION = 'v2';
 
 const mem = new Map<string, Candle[]>();
 const PREFIX = 'opencharts:candles:';
@@ -13,7 +18,17 @@ const LOCAL_KEEP = 6;
 const LOCAL_BARS = 160;
 
 export function candleCacheKey(sourceId: string, pairId: string, intervalId: string): string {
-  return `${sourceId}:${pairId}:${intervalId}`;
+  return `${CANDLE_CACHE_VERSION}:${sourceId}:${pairId}:${intervalId}`;
+}
+
+/** True when every candle starts on a bucket of `intervalId` (sorted, no duplicates). */
+export function candlesMatchInterval(candles: Candle[], intervalId: string): boolean {
+  let prev = -Infinity;
+  for (const c of candles) {
+    if (bucketStart(c.time, intervalId) !== c.time || c.time <= prev) return false;
+    prev = c.time;
+  }
+  return true;
 }
 
 function isCandle(x: unknown): x is Candle {
@@ -50,7 +65,7 @@ export function getCachedCandles(sourceId: string, pairId: PairId, intervalId: I
   if (hit?.length) return hit;
   try {
     const parsed = readStored(localStorage, key) ?? readStored(sessionStorage, key);
-    if (!parsed) return null;
+    if (!parsed || !candlesMatchInterval(parsed, intervalId)) return null;
     mem.set(key, parsed);
     return parsed;
   } catch {
@@ -59,7 +74,7 @@ export function getCachedCandles(sourceId: string, pairId: PairId, intervalId: I
 }
 
 export function setCachedCandles(sourceId: string, pairId: PairId, intervalId: IntervalId, candles: Candle[], variant = ''): void {
-  if (!candles.length) return;
+  if (!candles.length || !candlesMatchInterval(candles, intervalId)) return;
   const key = candleCacheKey(sourceId, pairId, intervalId) + (variant ? `:${variant}` : '');
   mem.set(key, candles);
   try {

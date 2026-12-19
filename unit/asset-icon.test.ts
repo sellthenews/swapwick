@@ -23,7 +23,7 @@ test('letter fallback uses the first alphanumeric and a stable color', () => {
 
 test('icon html renders a round placeholder with data attributes and no third-party chart brand', () => {
   const html = assetIconHtml('kraken', 'XRPUSD', 'XRP/USD');
-  assert.match(html, /class="asset-icon"/);
+  assert.match(html, /class="asset-icon[ "]/);
   assert.match(html, /data-icon-source="kraken"/);
   assert.match(html, /data-icon-pair="XRPUSD"/);
   assert.match(html, /asset-icon-letter">X</);

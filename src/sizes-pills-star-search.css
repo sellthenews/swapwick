@@ -1,0 +1,61 @@
+/* xApp only: touch area of at least 40x40px for token pills, stars, search buttons, the search dialog controls and the issuer link. */
+html.xapp .token-pill,
+html.xapp .token-pill select {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+
+html.xapp .watch-star {
+  position: relative;
+}
+
+html.xapp .watch-star::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+}
+
+html.xapp[data-xapp-tab="chart"] .xapp-pair-search {
+  position: relative;
+}
+
+html.xapp[data-xapp-tab="chart"] .xapp-pair-search::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+}
+
+html.xapp[data-xapp-tab="chart"] #app .xapp-chart-search {
+  min-height: 40px;
+}
+
+html.xapp .dex-issuer a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 40px;
+  padding: 10px 0;
+  margin: -10px 0;
+}
+
+html.xapp #sym-modal-close {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+html.xapp #sym-cats button {
+  min-height: 40px;
+  min-width: 40px;
+}
+
+html.xapp .sym-star {
+  width: 40px;
+  height: 40px;
+}

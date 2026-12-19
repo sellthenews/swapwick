@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Swapwick contributors
 
 import { formatNumber, onLangChange, t } from './i18n';
+import { askConfirm } from './confirm-dialog';
+import { askText } from './prompt-dialog';
 import { paintPhoneWheel } from './phone-wheel';
 
 import './storage';
@@ -16,12 +18,13 @@ import { STARS_CHANGED_EVENT, loadStarredPairs, starredPairRef, toggleStarredPai
 import { loadDexNetworkId } from './sources/dex-networks';
 import { fetchAccount, readHoldingsCache } from './dex/account';
 import { loadXrplTokenPairs, xrplVolumeGroupSize } from './dex/xrpl-tokens';
-import { walletTokenPairs } from './dex/trust-tokens';
+import { dedupeTokenPairs, walletTokenPairs } from './dex/trust-tokens';
 import { onXamanChange } from './dex/xaman';
 import type { LedgerId } from './dex/tx';
 import { isKeptMarket } from './state-version';
 import { VERIFIED_RWA } from './config/verifiedRWA';
 import { getStocksProxyUrl } from './config';
+import { fetchBatchQuotes } from './dex/batch-quotes';
 import { fetchServerPrices, serverPriceKey, type PriceLedger, type WireToken } from './dex/server-prices';
 import { DIRECTORY_ROW_PX, DIRECTORY_WINDOW, directoryWindow } from './watchlist-window';
 
@@ -163,7 +166,7 @@ function formatPrice(price: number): string {
 function marketBadges(pairId: string): string {
   const bits: string[] = [];
   if (pairId.startsWith('amm:')) bits.push('<span class="mkt-badge">AMM</span>');
-  if (pairId === XRPL_DEFAULT_PAIR.id || VERIFIED_RWA.some((row) => pairId.includes(row.issuer))) bits.push('<span class="mkt-badge is-rwa">RWA</span>');
+  if (VERIFIED_RWA.some((row) => pairId.includes(row.issuer))) bits.push('<span class="mkt-badge is-rwa">RWA</span>');
   if (pairId.includes(':xahau:')) bits.push('<span class="mkt-badge is-xahau">XAHAU</span>');
   return bits.join('');
 }
@@ -411,11 +414,16 @@ export class WatchlistPanel {
     const list = this.activeList();
     const sec = list.sections.find((s) => s.id === id);
     if (!sec) return;
-    if (!window.confirm(t('watch.deleteSectionConfirm', { name: sec.name }))) return;
-    list.items.push(...sec.items);
-    list.sections = list.sections.filter((s) => s.id !== id);
-    this.persist();
-    this.render();
+    void askConfirm(t('watch.deleteSectionConfirm', { name: sec.name }), t('draw.delete')).then((ok) => {
+      if (!ok) return;
+      const current = this.activeList();
+      const target = current.sections.find((s) => s.id === id);
+      if (!target) return;
+      current.items.push(...target.items);
+      current.sections = current.sections.filter((s) => s.id !== id);
+      this.persist();
+      this.render();
+    });
   }
 
   private hideMenu(): void {
@@ -444,13 +452,14 @@ export class WatchlistPanel {
 
   private renameList(): void {
     const list = this.activeList();
-    const next = window.prompt(t('watch.renameList'), list.name);
-    if (next == null) return;
-    const name = next.trim();
-    if (!name || name === list.name) return;
-    list.name = name;
-    this.persist();
-    this.render();
+    void askText(t('watch.renameList'), list.name).then((next) => {
+      if (next == null) return;
+      const name = next.trim();
+      if (!name || name === list.name) return;
+      list.name = name;
+      this.persist();
+      this.render();
+    });
   }
 
   private moveToList(destId: string, kind: 'item' | 'section', id: string, sectionId = ''): void {
@@ -738,13 +747,14 @@ export class WatchlistPanel {
     }
     const addList = el.closest<HTMLButtonElement>('[data-watch-action="add-list"]');
     if (addList) {
-      const name = window.prompt(t('watch.newListName'), t('watch.newListDefault'));
-      if (!name || !name.trim()) return;
-      const list: WatchList = { id: newId(), name: name.trim(), items: [], sections: [] };
-      this.state.lists.push(list);
-      this.state.activeId = list.id;
-      this.persist();
-      this.render();
+      void askText(t('watch.newListName'), t('watch.newListDefault')).then((name) => {
+        if (!name || !name.trim()) return;
+        const list: WatchList = { id: newId(), name: name.trim(), items: [], sections: [] };
+        this.state.lists.push(list);
+        this.state.activeId = list.id;
+        this.persist();
+        this.render();
+      });
       return;
     }
     const del = el.closest<HTMLElement>('[data-watch-remove]');
@@ -824,7 +834,7 @@ export class WatchlistPanel {
     const rows = this.listMode === 'stars' || !heldHere ? catalog : this.heldPairs!;
     const isNative = (pair: DexPairRef) => !pair.baseIssuer && pair.base.toUpperCase() === native;
     const withNative = rows.some(isNative) ? rows : [xahau ? XAHAU_DEFAULT_PAIR : XRPL_DEFAULT_PAIR, ...rows];
-    return pinNativeFirst(withNative, isNative);
+    return dedupeTokenPairs(pinNativeFirst(withNative, isNative));
   }
 
   /** Connected Xaman only. A pasted watch address does not narrow the token list. */
@@ -936,11 +946,26 @@ export class WatchlistPanel {
     const seq = ++this.dirQuoteSeq;
     const src = getSource('dex');
     if (!src || !rows.length) return;
-    void this.paintServerDirectoryPrices(rows);
+    // Fast path: one same-origin request prices every visible row, with the 24 h change.
+    const ids = [...new Set(rows.map((row) => row.dataset.pair ?? '').filter((id) => id && !this.quotes.has(`dex:${id}`)))];
+    if (ids.length) {
+      const batch = await fetchBatchQuotes(ids);
+      if (seq !== this.dirQuoteSeq) return;
+      if (batch) {
+        for (const [pairId, q] of batch) {
+          const ticker: Ticker = { last: q.last, change24hPct: q.change24hPct };
+          this.quotes.set(`dex:${pairId}`, ticker);
+          this.paintDirectoryQuote(pairId, ticker);
+        }
+      }
+    }
+    const pending = rows.filter((row) => !this.quotes.has(`dex:${row.dataset.pair ?? ''}`));
+    if (!pending.length) return;
+    void this.paintServerDirectoryPrices(pending);
     let cursor = 0;
     const worker = async (): Promise<void> => {
-      while (cursor < rows.length) {
-        const pairId = rows[cursor++]?.dataset.pair;
+      while (cursor < pending.length) {
+        const pairId = pending[cursor++]?.dataset.pair;
         if (!pairId) continue;
         const key = `dex:${pairId}`;
         const known = this.quotes.get(key);
@@ -958,38 +983,55 @@ export class WatchlistPanel {
         }
       }
     };
-    const n = Math.min(4, rows.length);
+    const n = Math.min(4, pending.length);
     await Promise.all(Array.from({ length: n }, () => worker()));
   }
 
   /**
    * The Worker prices many tokens in one request. Rows that still show a dash get that price at once;
    * the per-token ticker below follows and adds the 24 h change. Any failure leaves the rows as they were.
+   * XRP priced in a stablecoin (`:inv`) is the inverse of the stablecoin price in XRP.
    */
   private async paintServerDirectoryPrices(rows: HTMLElement[]): Promise<void> {
     const byId = new Map(this.listPairs().map((pair) => [pair.id, pair]));
-    const asked = new Map<PriceLedger, Array<{ pairId: string; token: WireToken }>>();
+    const asked = new Map<PriceLedger, Array<{ pairId: string; token: WireToken; invert: boolean }>>();
     for (const row of rows) {
       const pairId = row.dataset.pair;
-      if (!pairId || this.quotes.has(`dex:${pairId}`) || pairId.startsWith('amm:')) continue;
-      const pair = byId.get(pairId);
-      // Ledger pairs listed from GeckoTerminal (`gt:`) are priced from the ledger as well, like fetchTicker does.
-      const fromId = /^(?:gt|book):(xrpl|xahau):([^.:]+)\.([^_]+)_(XRP|XAH)$/.exec(pairId);
-      const networkId = pair?.networkId ?? fromId?.[1];
-      const base = pair?.baseIssuer ? pair.base : fromId?.[2];
-      const issuer = pair?.baseIssuer ?? fromId?.[3];
-      const quote = pair?.quote ?? fromId?.[4];
-      if ((networkId !== 'xrpl' && networkId !== 'xahau') || !base || !issuer) continue;
-      if (quote !== (networkId === 'xahau' ? 'XAH' : 'XRP')) continue;
+      if (!pairId || this.quotes.has(`dex:${pairId}`)) continue;
+      let token: WireToken | null = null;
+      let networkId: string | undefined;
+      let invert = false;
+      if (pairId.startsWith('amm:')) {
+        // XRP/RLUSD pool: RLUSD per XRP = 1 / (XRP per RLUSD).
+        if (pairId !== XRPL_DEFAULT_PAIR.id) continue;
+        networkId = 'xrpl';
+        invert = true;
+        token = { currency: encodeXrplCurrency('RLUSD'), issuer: XRPL_DEFAULT_PAIR.quoteIssuer ?? '' };
+        if (!token.issuer) continue;
+      } else {
+        const pair = byId.get(pairId) ?? lookupDexPair(pairId);
+        // Ledger pairs listed from GeckoTerminal (`gt:`) are priced from the ledger as well, like fetchTicker does.
+        const fromId = /^(?:gt|book):(xrpl|xahau):([^.:]+)\.([^_]+)_(XRP|XAH)(:inv)?$/.exec(pairId);
+        networkId = pair?.networkId ?? fromId?.[1];
+        invert = pair?.invert === true || fromId?.[5] === ':inv';
+        const base = invert ? (pair?.quote ?? fromId?.[2]) : pair?.baseIssuer ? pair.base : fromId?.[2];
+        const issuer = invert ? (pair?.quoteIssuer ?? fromId?.[3]) : (pair?.baseIssuer ?? fromId?.[3]);
+        const quote = invert ? 'XRP' : (pair?.quote ?? fromId?.[4]);
+        if ((networkId !== 'xrpl' && networkId !== 'xahau') || !base || !issuer) continue;
+        if (quote !== (networkId === 'xahau' ? 'XAH' : 'XRP')) continue;
+        token = { currency: encodeXrplCurrency(base), issuer };
+      }
+      if (networkId !== 'xrpl' && networkId !== 'xahau') continue;
       const list = asked.get(networkId) ?? [];
-      list.push({ pairId, token: { currency: encodeXrplCurrency(base), issuer } });
+      list.push({ pairId, token, invert });
       asked.set(networkId, list);
     }
     const proxy = getStocksProxyUrl();
     for (const [ledger, list] of asked) {
       const prices = await fetchServerPrices(proxy, ledger, list.map((item) => item.token));
       for (const item of list) {
-        const price = prices.get(serverPriceKey(item.token));
+        const raw = prices.get(serverPriceKey(item.token));
+        const price = typeof raw === 'number' && item.invert ? 1 / raw : raw;
         if (typeof price !== 'number' || !(price > 0) || this.quotes.has(`dex:${item.pairId}`)) continue;
         const sel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(item.pairId) : item.pairId.replace(/"/g, '\\"');
         this.root.querySelectorAll<HTMLElement>(`.watch-row.is-token[data-pair="${sel}"] .watch-last`).forEach((el) => {
@@ -1046,8 +1088,9 @@ export class WatchlistPanel {
     if (!dir) return;
     dir.style.setProperty('--dir-row', `${height}px`);
     const host = dir.querySelector<HTMLElement>('.watch-dir-window');
-    const start = Number(host?.style.getPropertyValue('--dir-start') || '0');
-    host?.style.setProperty('top', `${start * height}px`);
+    // The window's top comes from CSS: top: calc(var(--dir-start) * var(--dir-row)).
+    // An inline `top` here would override it and stay fixed while scrolling moves --dir-start.
+    host?.style.removeProperty('top');
   }
 
   private paintPhoneChange(item: WatchItem, ticker: Ticker): void {

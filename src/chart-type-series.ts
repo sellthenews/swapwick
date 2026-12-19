@@ -29,6 +29,9 @@ import type { CanvasRenderingTarget2D } from 'fancy-canvas';
 import { candleSeriesOptions } from './chart-options';
 import { candlePaint } from './chart-look';
 import type { ChartTypeId } from './chart-types';
+import { HLC_CLAMP_WINDOW, clampHlcBand, type HlcBandRow } from './hlc-clamp';
+
+export { clampHlcBand } from './hlc-clamp';
 
 function upColor(): string {
   return candlePaint().upColor;
@@ -69,6 +72,12 @@ function ctxOf(target: CanvasRenderingTarget2D, fn: (ctx: CanvasRenderingContext
   });
 }
 
+/** HLC band fill. On the light Xaman style a stronger teal fill keeps the band clearly visible on white. */
+function hlcBandFill(): string {
+  const light = typeof document !== 'undefined' && document.documentElement.dataset.xappStyle === 'light';
+  return light ? 'rgba(15, 118, 110, 0.38)' : 'rgba(38, 166, 154, 0.22)';
+}
+
 function barColor(up: boolean): string {
   return up ? upColor() : downColor();
 }
@@ -84,8 +93,16 @@ class HlcAreaRenderer implements ICustomSeriesPaneRenderer {
   options: CustomSeriesOptions | null = null;
 
   update(data: PaneRendererCustomData<Time, HlcDatum>, options: CustomSeriesOptions): void {
-    this.data = data;
     this.options = options;
+    if (!data) {
+      this.data = data;
+      return;
+    }
+    // Draw the band with outlier wicks clamped; the series data itself stays raw.
+    const bars = data.bars as unknown as { originalData: HlcDatum }[];
+    const clamped = clampHlcBand(bars.map((b) => b.originalData ?? { high: NaN, low: NaN, close: NaN }));
+    const nextBars = bars.map((b, i) => (b.originalData && Number.isFinite(clamped[i]!.close) ? { ...b, originalData: { ...b.originalData, high: clamped[i]!.high, low: clamped[i]!.low } } : b));
+    this.data = { ...data, bars: nextBars } as unknown as PaneRendererCustomData<Time, HlcDatum>;
   }
 
   draw(target: CanvasRenderingTarget2D, priceToY: PriceToCoordinateConverter): void {
@@ -114,7 +131,7 @@ class HlcAreaRenderer implements ICustomSeriesPaneRenderer {
       for (const p of highs) ctx.lineTo(p.x, p.y);
       for (let i = lows.length - 1; i >= 0; i--) ctx.lineTo(lows[i]!.x, lows[i]!.y);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(38, 166, 154, 0.22)';
+      ctx.fillStyle = hlcBandFill();
       ctx.fill();
       ctx.beginPath();
       ctx.moveTo(closes[0]!.x, closes[0]!.y);
@@ -474,6 +491,10 @@ function barPrices(bar: unknown): OhlcBar | null {
     const l = typeof row.low === 'number' && Number.isFinite(row.low) ? row.low : Math.min(o, c);
     return { o, h, l, c };
   }
+  if (typeof row.close === 'number' && Number.isFinite(row.close) && typeof row.high === 'number' && typeof row.low === 'number') {
+    const c = row.close;
+    return { o: c, h: Number.isFinite(row.high) ? row.high : c, l: Number.isFinite(row.low) ? row.low : c, c };
+  }
   if (typeof row.value === 'number' && Number.isFinite(row.value)) return { o: row.value, h: row.value, l: row.value, c: row.value };
   return null;
 }
@@ -580,6 +601,7 @@ export function createPriceSeries(chart: IChartApi, type: ChartTypeId): ISeriesA
       break;
     case 'hlc-area':
       series = chart.addCustomSeries(new HlcAreaSeriesView(), opts as never);
+      hlcSeries.add(series as object);
       break;
     case 'high-low':
       series = chart.addCustomSeries(new HighLowSeriesView(), opts as never);
@@ -596,13 +618,33 @@ export function createPriceSeries(chart: IChartApi, type: ChartTypeId): ISeriesA
   return withRobustScale(chart, series);
 }
 
+/** Series that draw the HLC area: their data is stored with outlier wicks clamped (display only). */
+const hlcSeries = new WeakSet<object>();
+
+function isHlcRow(row: unknown): boolean {
+  if (!row || typeof row !== 'object') return false;
+  const r = row as { open?: unknown; high?: unknown; low?: unknown; close?: unknown };
+  return r.open === undefined && typeof r.high === 'number' && typeof r.low === 'number' && typeof r.close === 'number';
+}
+
 export function writeSeriesData(series: ISeriesApi<SeriesType>, data: unknown[]): void {
-  (series as ISeriesApi<'Line'>).setData(data as never);
+  const rows = hlcSeries.has(series as object) && data.some(isHlcRow) ? clampHlcBand(data as HlcBandRow[]) : data;
+  (series as ISeriesApi<'Line'>).setData(rows as never);
 }
 
 export function writeSeriesUpdate(series: ISeriesApi<SeriesType>, point: unknown): void {
   if (point == null) return;
-  (series as ISeriesApi<'Line'>).update(point as never);
+  let next = point;
+  if (hlcSeries.has(series as object) && isHlcRow(point)) {
+    // Re-clamp the recent window so the updated bar uses the same neighbour reference.
+    const prev = (series.data() as unknown[]).filter(isHlcRow) as HlcBandRow[];
+    const time = (point as { time?: unknown }).time;
+    const withoutSame = prev.filter((r) => (r as { time?: unknown }).time !== time);
+    const windowRows = [...withoutSame.slice(-(HLC_CLAMP_WINDOW + 2)), point as HlcBandRow];
+    const clamped = clampHlcBand(windowRows);
+    next = { ...(point as object), high: clamped[clamped.length - 1]!.high, low: clamped[clamped.length - 1]!.low };
+  }
+  (series as ISeriesApi<'Line'>).update(next as never);
 }
 
 export function writeBaselinePrice(series: ISeriesApi<SeriesType>, price: number): void {

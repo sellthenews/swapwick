@@ -11,9 +11,11 @@ test('XRPL rows become XRP pairs sorted as given, with names and icons', () => {
     { currency: '50484E4958000000000000000000000000000000', issuer: 'rDFXbW2ZZCG5WgPtqwNiA2xZokLMm9ivmN', code: 'PHNIX', name: 'Phoenix', icon: null, volume: 10, ammXrp: 0 },
   ];
   const pairs = pairsFromXrplRows(rows);
-  assert.equal(pairs[0]?.base, 'RLUSD');
-  assert.equal(pairs[0]?.quote, 'XRP');
-  assert.equal(pairs[0]?.baseIssuer, 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De');
+  // RLUSD is shown and opened as XRP priced in RLUSD (1 XRP costs X RLUSD).
+  assert.equal(pairs[0]?.base, 'XRP');
+  assert.equal(pairs[0]?.quote, 'RLUSD');
+  assert.equal(pairs[0]?.label, 'XRP/RLUSD');
+  assert.equal(pairs[0]?.quoteIssuer, 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De');
   assert.equal(pairs[0]?.name, 'Ripple USD');
   assert.equal(pairs[1]?.baseIssuer, 'rDFXbW2ZZCG5WgPtqwNiA2xZokLMm9ivmN');
   assert.match(pairs[1]?.id ?? '', /rDFXbW2ZZCG5WgPtqwNiA2xZokLMm9ivmN/);

@@ -1,3 +1,4 @@
+import './xapp-style.css';
 import { installPullRefresh } from './pull-refresh';
 import { currentPullView, pullEnabled } from './pull-scope';
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -11,7 +12,7 @@ import {
   createChart,
 } from 'lightweight-charts';
 import type { IChartApi, ISeriesApi, SeriesType, UTCTimestamp } from 'lightweight-charts';
-import { formatTimeTick, interactionOptions, isMagnetModifier, themeChartOptions } from './chart-options';
+import { formatTimeTick, interactionOptions, isMagnetModifier, themeChartOptions, themeChartPaint } from './chart-options';
 import { crosshairPaint } from './chart-look';
 import { THEME_KEY, cssVar, loadTheme, themeColorMeta, type ThemeName } from './theme';
 import {
@@ -25,7 +26,7 @@ import {
   type ChartTypeId,
   type ChartView,
 } from './chart-types';
-import { createPriceSeries, writeBaselinePrice, writeSeriesData, writeSeriesUpdate } from './chart-type-series';
+import { applyPriceSeriesTheme, createPriceSeries, writeBaselinePrice, writeSeriesData, writeSeriesUpdate } from './chart-type-series';
 import { initChartTypeMenu, syncChartTypeChrome } from './chart-type-ui';
 import { getCachedCandles, setCachedCandles } from './candle-cache';
 import { formatOhlcPrice, ohlcLegendHtml, priceDecimals } from './ohlc-legend';
@@ -46,7 +47,7 @@ import { DEX_NETWORKS, getDexNetwork, loadDexNetworkId, saveDexNetworkId, saveDe
 import { ledgerUsesSingleProxy, onLedgerRetry } from './sources/ledger-rpc';
 import { snapshotRawMid } from './dex/market-snapshot';
 import { beginCandleLoad, endCandleLoad, releaseLiveBookShell } from './sources/candle-priority';
-import { isValidCandle } from './sources/aggregate';
+import { bucketStart, isValidCandle } from './sources/aggregate';
 import { lookupSymbol } from './sources/catalog';
 import type { Candle, IntervalId, PairId } from './sources';
 import { assetIconHtml, hydrateAssetIcons } from './asset-icon';
@@ -66,6 +67,7 @@ import type { PriceAlert } from './alerts';
 type LiveStatus = 'off' | 'connecting' | 'live';
 import { mergeLiveCandle } from './live/merge';
 import { WatchlistPanel } from './watchlist';
+import { initAmmPools } from './amm-pools';
 import type { WatchState } from './watchlist';
 import { EditorHistory } from './history';
 import { initShortcuts, parseIntervalInput } from './shortcuts';
@@ -88,6 +90,7 @@ import { initXappChrome, xappActive } from './dex/xapp';
 import { accountScope, setAccountScope } from './dex/account-scope';
 import { onXamanChange, onXappLedger, currentXappLedger } from './dex/xaman';
 import { prepareApiBase } from './config';
+import { initChartMenuDismiss } from './menu-dismiss';
 
 declare global {
   interface Window {
@@ -271,8 +274,9 @@ function renderAlerts(): void {
     .map((a) => {
       const src = getSource(a.sourceId);
       const fired = a.enabled ? '' : ' is-fired';
+      const iconLabel = (a.sourceId === 'dex' ? lookupDexPair(a.pairId)?.label : undefined) ?? a.pairId;
       return `<div class="alert-item${fired}" data-alert-id="${a.id}">
-        <span>${alertLabel(a, src?.name ?? a.sourceId)}</span>
+        <span class="alert-pair">${assetIconHtml(a.sourceId, a.pairId, iconLabel)}<span>${alertLabel(a, src?.name ?? a.sourceId)}</span></span>
         <span class="alert-item-actions">
           <button type="button" data-alert-edit="${a.id}" title="${t('alerts.editTitle')}">${t('alerts.edit')}</button>
           <button type="button" class="btn-danger" data-alert-del="${a.id}" title="${t('alerts.removeTitle')}">×</button>
@@ -280,6 +284,7 @@ function renderAlerts(): void {
       </div>`;
     })
     .join('');
+  hydrateAssetIcons(alertListEl);
   syncAlertListCollapse();
 }
 
@@ -369,6 +374,11 @@ let chartType: ChartTypeId = loadChartType();
 let lastChartView: ChartView | null = null;
 let lastCrosshair: { time: number; price: number } | null = null;
 let series: ISeriesApi<SeriesType> = createPriceSeries(chart, chartType);
+// Xaman colour style changed (Settings > Colours, or the stored choice arriving late): repaint chart colours only.
+document.addEventListener('opencharts:xapp-style', () => {
+  chart.applyOptions(themeChartPaint());
+  applyPriceSeriesTheme(series, chartType);
+});
 appEl.dataset.chartType = chartType;
 
 chart.subscribeCrosshairMove((param) => {
@@ -463,6 +473,9 @@ function activateTool(tool: Tool): void {
 function setChartInterval(id: IntervalId): void {
   if (!isIntervalId(id) || id === intervalId) return;
   intervalId = id;
+  // Show the newest candles of the new interval at the default zoom. Keeping the
+  // previous logical range could land past the end of a shorter series (e.g. 1h -> 1W).
+  fitNextLoad = true;
   persistLayout();
   fillIntervals();
   void loadChart();
@@ -1644,8 +1657,9 @@ async function loadChart(): Promise<void> {
     const pair = lookupDexPair(pairId);
       const mid = pair ? await snapshotRawMid(pair) : null;
     if (seq === loadSeq && mid != null && mid > 0 && !lastCandles.length) {
-      const step = intervalSeconds(intervalId) ?? 86_400;
-      const time = Math.floor(Date.now() / 1000 / step) * step;
+      // Bucket of the current interval (Monday for 1W, the 1st for 1M), so the
+      // placeholder lines up with the candles that replace it.
+      const time = bucketStart(Math.floor(Date.now() / 1000), intervalId);
       applyPriceData([{ time, open: mid, high: mid, low: mid, close: mid, volume: 0 }], true);
       drawings.setContext(src.id, pairId);
       setReady(true);
@@ -1977,6 +1991,7 @@ watchlist = new WatchlistPanel(
   (pairs) => live.setTickers(pairs),
   () => symbolSearch?.open('', 'add'),
 );
+initAmmPools();
 watchlist.highlight(sourceId, pairId);
 
 /* ---------- DEX mode: XRPL and Xahau only, with the trading panel ---------- */
@@ -2775,7 +2790,7 @@ function syncScaleButtons(): void {
   mark('indexed', mode === PriceScaleMode.IndexedTo100, 'scale.indexedTitle');
   mark('invert', scale.options().invertScale, 'scale.invertTitle');
   const autoBtn = document.querySelector<HTMLButtonElement>('#scale-btns [data-scale="auto"]');
-  if (autoBtn) autoBtn.title = t('scale.autoTitle');
+  if (autoBtn) autoBtn.title = t('scale.autoTitle');  syncScaleModeDropdown();
 }
 
 function toggleScaleMode(mode: PriceScaleMode): void {
@@ -2784,8 +2799,62 @@ function toggleScaleMode(mode: PriceScaleMode): void {
   scale.applyOptions({ mode: next, autoScale: true });
 }
 
+/** Price scale mode as a compact dropdown: the button shows the active mode, the list holds every option. */
+function scaleModeButtons(): HTMLButtonElement[] {
+  return Array.from(document.querySelectorAll<HTMLButtonElement>('#scale-btns > [data-scale]'));
+}
+
+function closeScaleModeMenu(): void {
+  const menu = document.querySelector<HTMLElement>('#scale-mode-menu');
+  if (menu) menu.hidden = true;
+  document.querySelector('#scale-mode-btn')?.setAttribute('aria-expanded', 'false');
+}
+
+function syncScaleModeDropdown(): void {
+  const label = document.querySelector<HTMLElement>('#scale-mode-label');
+  const menu = document.querySelector<HTMLElement>('#scale-mode-menu');
+  const buttons = scaleModeButtons();
+  if (!label || !menu || !buttons.length) return;
+  const modeBtn = buttons.find((b) => b.dataset.scale !== 'invert' && b.dataset.scale !== 'auto' && b.getAttribute('aria-pressed') === 'true');
+  const autoBtn = buttons.find((b) => b.dataset.scale === 'auto');
+  label.textContent = (modeBtn ?? autoBtn)?.textContent?.trim() || 'A';
+  const invertOn = buttons.find((b) => b.dataset.scale === 'invert')?.getAttribute('aria-pressed') === 'true';
+  menu.innerHTML = buttons
+    .map((b) => {
+      const kind = b.dataset.scale ?? '';
+      const on = kind === 'auto' ? !modeBtn : kind === 'invert' ? invertOn : b === modeBtn;
+      const role = kind === 'invert' ? 'menuitemcheckbox' : 'menuitemradio';
+      return `<button type="button" role="${role}" data-scale-pick="${kind}" aria-checked="${on ? 'true' : 'false'}" class="${on ? 'is-on' : ''}"><span>${b.innerHTML}</span><span class="scale-mode-check" aria-hidden="true">${on ? '✓' : ''}</span></button>`;
+    })
+    .join('');
+}
+
+document.querySelector('#scale-mode-btn')?.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  const menu = document.querySelector<HTMLElement>('#scale-mode-menu');
+  if (!menu) return;
+  const open = menu.hidden;
+  if (open) syncScaleModeDropdown();
+  menu.hidden = !open;
+  (ev.currentTarget as HTMLElement).setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+
+document.querySelector('#scale-mode-menu')?.addEventListener('click', (ev) => {
+  const pick = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-scale-pick]');
+  const kind = pick?.dataset.scalePick;
+  if (!kind) return;
+  ev.stopPropagation();
+  closeScaleModeMenu();
+  document.querySelector<HTMLButtonElement>(`#scale-btns > [data-scale="${kind}"]`)?.click();
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') closeScaleModeMenu();
+});
+
 document.querySelector('#scale-btns')?.addEventListener('click', (ev) => {
   const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-scale]');
+  if (btn?.closest('#scale-mode-menu')) return;
   const kind = btn?.dataset.scale;
   if (!kind) return;
   const scale = series.priceScale();
@@ -2984,6 +3053,15 @@ function initChartChrome(): void {
 
 initChartChrome();
 initXappChrome();
+// The Xaman user store restored saved data after this page read localStorage: re-read what can change in place.
+document.addEventListener('opencharts:xapp-hydrated', (ev) => {
+  if (!xappActive() || (ev as CustomEvent<{ restored?: boolean }>).detail?.restored !== true) return;
+  drawings.setContext(sourceId, pairId);
+  indicatorScope = '';
+  syncIndicatorContext();
+  watchlist?.reloadFromStorage();
+  document.dispatchEvent(new CustomEvent('opencharts:stars-changed'));
+});
 onXamanChange((next) => {
   if (!xappActive() || !next.account || accountScope() === next.account) return;
   setAccountScope(next.account);
@@ -3034,3 +3112,5 @@ installPullRefresh({
 
 void checkFreshBuild();
 }
+
+initChartMenuDismiss();

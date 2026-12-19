@@ -6,6 +6,9 @@
  * on the vendored Xumm SDK.
  */
 
+import { XAPP_STYLE_KEY, parseChoice, resolveStyle, type StyleChoice } from '../xapp-style';
+import { t } from '../i18n';
+
 export interface XappGate {
   search: string;
   userAgent: string;
@@ -47,13 +50,24 @@ function openLegalOverlay(title: string, href: string): void {
 }
 
 /** Legal pages leave the xApp. The website still opens them in the overlay. */
-const XAPP_LEGAL_URL: Record<string, string> = {
-  support: 'https://swapwick.com/support/',
-  privacy: 'https://swapwick.com/privacy.html',
-  terms: 'https://swapwick.com/terms.html',
+const XAPP_LEGAL_PATH: Record<string, string> = {
+  support: 'support/',
+  privacy: 'privacy.html',
+  terms: 'terms.html',
 };
 
-function legalKind(url: URL): keyof typeof XAPP_LEGAL_URL | null {
+/**
+ * Legal pages live on the same host as the app.
+ * Falls back to https://swapwick.com when the origin is missing or not http(s).
+ */
+export function legalPageUrl(kind: string, origin: string | undefined = typeof location !== 'undefined' ? location.origin : undefined): string {
+  const path = XAPP_LEGAL_PATH[kind];
+  if (!path) return '';
+  const base = origin && /^https?:\/\/[^/]+$/i.test(origin) ? origin : 'https://swapwick.com';
+  return `${base}/${path}`;
+}
+
+function legalKind(url: URL): keyof typeof XAPP_LEGAL_PATH | null {
   if (url.pathname.endsWith('/privacy.html')) return 'privacy';
   if (url.pathname.endsWith('/terms.html')) return 'terms';
   if (url.pathname.endsWith('/support') || url.pathname.endsWith('/support/')) return 'support';
@@ -61,7 +75,7 @@ function legalKind(url: URL): keyof typeof XAPP_LEGAL_URL | null {
 }
 
 function openLegalInBrowser(kind: string): void {
-  const url = XAPP_LEGAL_URL[kind];
+  const url = legalPageUrl(kind);
   if (!url) return;
   void import('./xaman').then(({ openXappBrowser }) => openXappBrowser(url));
 }
@@ -71,13 +85,13 @@ type XappPanel = 'trade' | 'chart' | 'tokens' | 'stars' | 'activity';
 
 let tradeStarted = false;
 
-/** The first paint is Trade. A later account hydrate must not pull the user off the tab they chose. */
-function startOnTrade(): void {
+/** The first paint is the Chart tab. A later account hydrate must not pull the user off the tab they chose. */
+function startOnChart(): void {
   if (tradeStarted) return;
   tradeStarted = true;
-  setXappPanel('trade');
+  setXappPanel('chart');
   window.setTimeout(() => {
-    if (!xappActive() || document.documentElement.dataset.xappTab !== 'trade') return;
+    if (!xappActive() || document.documentElement.dataset.xappTab !== 'chart') return;
     document.dispatchEvent(new CustomEvent('opencharts:xapp-background'));
   }, 700);
 }
@@ -94,6 +108,21 @@ function placeXappFrame(): void {
   const root = document.documentElement;
   root.style.setProperty('--xapp-top', `${Math.max(0, top)}px`);
   if (bottom > 0) root.style.setProperty('--xapp-bottom', `${bottom}px`);
+  // The policy row above the tab bar can wrap to two lines (e.g. pl, ru). Panels stop above its real height.
+  const foot = document.querySelector<HTMLElement>('#app .site-foot');
+  const footH = foot && getComputedStyle(foot).display !== 'none' ? Math.ceil(foot.getBoundingClientRect().height) : 0;
+  root.style.setProperty('--xapp-foot', `${Math.max(0, footH)}px`);
+  watchXappFoot(foot);
+}
+
+let footWatched: HTMLElement | null = null;
+function watchXappFoot(foot: HTMLElement | null): void {
+  if (!foot || footWatched === foot || typeof ResizeObserver === 'undefined') return;
+  footWatched = foot;
+  new ResizeObserver(() => {
+    const h = getComputedStyle(foot).display !== 'none' ? Math.ceil(foot.getBoundingClientRect().height) : 0;
+    if (h >= 0) document.documentElement.style.setProperty('--xapp-foot', `${h}px`);
+  }).observe(foot);
 }
 
 function activeScroller(panel: XappPanel): HTMLElement | null {
@@ -194,12 +223,13 @@ export function initXappChrome(): void {
     if (panel === 'trade' || panel === 'chart' || panel === 'tokens' || panel === 'stars' || panel === 'activity') setXappPanel(panel);
   });
   document.addEventListener('opencharts:xapp-hydrated', () => {
-    if (xappActive()) startOnTrade();
+    if (xappActive()) startOnChart();
   });
+  initXappStyleChoice();
   document.addEventListener('focusin', liftFocusedField);
   window.visualViewport?.addEventListener('resize', liftFocusedField);
   window.addEventListener('resize', placeXappFrame);
-  startOnTrade();
+  startOnChart();
   document.addEventListener('click', (ev) => {
     if (!xappActive()) return;
     const hit = (ev.target as HTMLElement).closest<HTMLElement>('[data-xapp-legal]');
@@ -234,4 +264,63 @@ export function initXappChrome(): void {
     },
     true,
   );
+}
+
+function readStyleChoice(): StyleChoice {
+  try {
+    return parseChoice(localStorage.getItem(XAPP_STYLE_KEY));
+  } catch {
+    return 'swapwick';
+  }
+}
+
+function applyStyleChoice(choice: StyleChoice): void {
+  const root = document.documentElement;
+  const style = resolveStyle(xappActive(), choice, new URLSearchParams(location.search).get('xAppStyle'));
+  const before = root.dataset.xappStyle ?? '';
+  if (style) root.dataset.xappStyle = style;
+  else delete root.dataset.xappStyle;
+  if ((root.dataset.xappStyle ?? '') !== before) document.dispatchEvent(new CustomEvent('opencharts:xapp-style'));
+}
+
+/** Settings row (xApp only): Swapwick's own theme (default) or Xaman's colours from xAppStyle. */
+function initXappStyleChoice(): void {
+  if (!xappActive()) return;
+  applyStyleChoice(readStyleChoice());
+  document.addEventListener('opencharts:xapp-hydrated', () => {
+    applyStyleChoice(readStyleChoice());
+    const sel = document.querySelector<HTMLSelectElement>('#xapp-style-select');
+    if (sel) sel.value = readStyleChoice();
+  });
+  const menu = document.querySelector<HTMLElement>('#settings-menu');
+  if (!menu || menu.querySelector('#xapp-style-field')) return;
+  const label = document.createElement('label');
+  label.className = 'field settings-row';
+  label.id = 'xapp-style-field';
+  const span = document.createElement('span');
+  span.dataset.i18n = 'settings.colors';
+  span.textContent = t('settings.colors');
+  const sel = document.createElement('select');
+  sel.id = 'xapp-style-select';
+  for (const [value, key] of [['swapwick', 'settings.colorsSwapwick'], ['xaman', 'settings.colorsXaman']] as const) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.dataset.i18n = key;
+    opt.textContent = t(key);
+    sel.append(opt);
+  }
+  sel.value = readStyleChoice();
+  sel.addEventListener('change', () => {
+    const choice = parseChoice(sel.value);
+    try {
+      localStorage.setItem(XAPP_STYLE_KEY, choice);
+    } catch {
+      /* private mode */
+    }
+    applyStyleChoice(choice);
+  });
+  label.append(span, sel);
+  const tz = menu.querySelector('#tz-field');
+  if (tz) tz.after(label);
+  else menu.append(label);
 }

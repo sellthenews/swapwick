@@ -16,6 +16,7 @@ import {
   fibRetracementPrice,
 } from './drawings-math';
 import { TOOLS_POINTS } from './drawings-types';
+import { askText } from './prompt-dialog';
 import type { Drawing, Point, Tool } from './drawings-types';
 import { interactionOptions, isMagnetModifier } from './chart-options';
 import { priceForY, yForPrice } from './scale-map';
@@ -1735,11 +1736,27 @@ export class DrawingLayer {
     }
     if (this.tool === 'orderline') {
       const suggested = `sell ${this.formatPrice(point.price)}`;
-      const text = window.prompt(t('tool.orderline.prompt'), suggested);
-      if (text && text.trim()) {
-        const clean = text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 48);
-        if (clean) {
-          this.drawings.push(this.stampStyle({ id: newId(), type: 'orderline', price: point.price, text: clean }));
+      void askText(t('tool.orderline.prompt'), suggested).then((text) => {
+        if (text && text.trim()) {
+          const clean = text.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 48);
+          if (clean) {
+            this.drawings.push(this.stampStyle({ id: newId(), type: 'orderline', price: point.price, text: clean }));
+            this.selectedId = this.drawings[this.drawings.length - 1]!.id;
+            this.persist();
+            this.emitSelect();
+            this.redraw();
+            this.onToolDone?.();
+            return;
+          }
+        }
+        this.redraw();
+      });
+      return;
+    }
+    if (this.tool === 'text') {
+      void askText(t('draw.notePrompt'), t('tool.note')).then((text) => {
+        if (text && text.trim()) {
+          this.drawings.push(this.stampStyle({ id: newId(), type: 'text', p: point, text: text.trim() }));
           this.selectedId = this.drawings[this.drawings.length - 1]!.id;
           this.persist();
           this.emitSelect();
@@ -1747,42 +1764,29 @@ export class DrawingLayer {
           this.onToolDone?.();
           return;
         }
-      }
-      this.redraw();
-      return;
-    }
-    if (this.tool === 'text') {
-      const text = window.prompt(t('draw.notePrompt'), t('tool.note'));
-      if (text && text.trim()) {
-        this.drawings.push(this.stampStyle({ id: newId(), type: 'text', p: point, text: text.trim() }));
-        this.selectedId = this.drawings[this.drawings.length - 1]!.id;
-        this.persist();
-        this.emitSelect();
         this.redraw();
-        this.onToolDone?.();
-        return;
-      }
-      this.redraw();
+      });
       return;
     }
     if (!this.draft) {
       if (needed === 1) {
         if (this.tool === 'note') {
-          const text = window.prompt(t('tool.note'), t('tool.note'));
-          if (text && text.trim()) {
-            const drawing = this.commitPoints('note', [point]);
-            if (drawing && drawing.type === 'note') {
-              drawing.text = text.trim();
-              this.drawings.push(this.stampStyle(drawing));
-              this.selectedId = drawing.id;
-              this.persist();
-              this.emitSelect();
-              this.redraw();
-              this.onToolDone?.();
-              return;
+          void askText(t('tool.note'), t('tool.note')).then((text) => {
+            if (text && text.trim()) {
+              const drawing = this.commitPoints('note', [point]);
+              if (drawing && drawing.type === 'note') {
+                drawing.text = text.trim();
+                this.drawings.push(this.stampStyle(drawing));
+                this.selectedId = drawing.id;
+                this.persist();
+                this.emitSelect();
+                this.redraw();
+                this.onToolDone?.();
+                return;
+              }
             }
-          }
-          this.redraw();
+            this.redraw();
+          });
           return;
         }
         const drawing = this.commitPoints(this.tool, [point]);
@@ -1807,26 +1811,27 @@ export class DrawingLayer {
       return;
     }
     if (this.tool === 'callout') {
-      const text = window.prompt(t('tool.callout'), t('tool.callout'));
-      if (!(text && text.trim())) {
+      void askText(t('tool.callout'), t('tool.callout')).then((text) => {
+        if (!(text && text.trim())) {
+          this.draft = null;
+          this.redraw();
+          return;
+        }
+        const created = this.commitPoints('callout', points);
+        if (created && created.type === 'callout') {
+          created.text = text.trim();
+          this.drawings.push(this.stampStyle(created));
+          this.selectedId = created.id;
+          this.persist();
+          this.emitSelect();
+          this.draft = null;
+          this.redraw();
+          this.onToolDone?.();
+          return;
+        }
         this.draft = null;
         this.redraw();
-        return;
-      }
-      const created = this.commitPoints('callout', points);
-      if (created && created.type === 'callout') {
-        created.text = text.trim();
-        this.drawings.push(this.stampStyle(created));
-        this.selectedId = created.id;
-        this.persist();
-        this.emitSelect();
-        this.draft = null;
-        this.redraw();
-        this.onToolDone?.();
-        return;
-      }
-      this.draft = null;
-      this.redraw();
+      });
       return;
     }
     const created = this.commitPoints(this.tool, points);

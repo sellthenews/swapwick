@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Swapwick contributors
 
 import { onLangChange, t } from './i18n';
+import { askConfirm } from './confirm-dialog';
+import { askText } from './prompt-dialog';
 
 import './storage';
 import { queueXappStateSave, scopedStorageKey } from './dex/account-scope';
@@ -165,18 +167,19 @@ export function initTemplatesUi(opts: {
 
   saveBtn?.addEventListener('click', (ev) => {
     ev.stopPropagation();
-    const name = window.prompt(t('status.templateName'), t('status.templateDefault'));
-    if (name === null) return;
-    const trimmed = name.trim();
-    if (!trimmed) {
-      opts.setStatus(t('status.enterTemplateName'), true);
-      return;
-    }
-    const items = loadTemplates();
-    items.push(snapshotTemplate(trimmed, opts.getIndicators(), opts.getPanes(), opts.getLineStyle()));
-    saveTemplates(items);
-    render();
-    opts.setStatus(t('status.savedTemplate', { name: trimmed }));
+    void askText(t('status.templateName'), t('status.templateDefault')).then((name) => {
+      if (name === null) return;
+      const trimmed = name.trim();
+      if (!trimmed) {
+        opts.setStatus(t('status.enterTemplateName'), true);
+        return;
+      }
+      const items = loadTemplates();
+      items.push(snapshotTemplate(trimmed, opts.getIndicators(), opts.getPanes(), opts.getLineStyle()));
+      saveTemplates(items);
+      render();
+      opts.setStatus(t('status.savedTemplate', { name: trimmed }));
+    });
   });
 
   listEl?.addEventListener('click', (ev) => {
@@ -187,10 +190,12 @@ export function initTemplatesUi(opts: {
       const items = loadTemplates();
       const hit = items.find((t) => t.id === id);
       if (!hit) return;
-      if (!window.confirm(t('status.deleteTemplateConfirm', { name: hit.name }))) return;
-      saveTemplates(items.filter((t) => t.id !== id));
-      render();
-      opts.setStatus(t('status.deletedTemplate', { name: hit.name }));
+      void askConfirm(t('status.deleteTemplateConfirm', { name: hit.name }), t('draw.delete')).then((ok) => {
+        if (!ok) return;
+        saveTemplates(loadTemplates().filter((item) => item.id !== id));
+        render();
+        opts.setStatus(t('status.deletedTemplate', { name: hit.name }));
+      });
       return;
     }
     const loadBtn = (ev.target as HTMLElement).closest<HTMLElement>('[data-template-load]');

@@ -77,18 +77,30 @@ export function isSyntheticChartType(type: ChartTypeId): boolean {
   return SYNTHETIC.has(type);
 }
 
+/** Set once the chart style has been moved to the HLC area default. A style the user picks later is kept. */
+export const CHART_TYPE_HLC_KEY = 'opencharts:chart-type-hlc';
+export const DEFAULT_CHART_TYPE: ChartTypeId = 'hlc-area';
+
 export function loadChartType(): ChartTypeId {
   try {
     const raw = localStorage.getItem(CHART_TYPE_KEY);
+    if (localStorage.getItem(CHART_TYPE_HLC_KEY) !== '1') {
+      localStorage.setItem(CHART_TYPE_HLC_KEY, '1');
+      if (!raw || raw === 'candles') {
+        localStorage.setItem(CHART_TYPE_KEY, DEFAULT_CHART_TYPE);
+        return DEFAULT_CHART_TYPE;
+      }
+    }
     if (raw && isChartTypeId(raw)) return raw;
   } catch {
     /* private mode */
   }
-  return 'candles';
+  return DEFAULT_CHART_TYPE;
 }
 
 export function saveChartType(type: ChartTypeId): void {
   try {
+    localStorage.setItem(CHART_TYPE_HLC_KEY, '1');
     localStorage.setItem(CHART_TYPE_KEY, type);
   } catch {
     /* private mode */

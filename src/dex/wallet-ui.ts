@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 import type { IPriceLine, ISeriesApi, ISeriesMarkersPluginApi, SeriesMarker, SeriesType, Time, UTCTimestamp } from 'lightweight-charts';
-import { assetIconHtml, hydrateAssetIcons } from '../asset-icon';
+import { assetIconHtml, hydrateAssetIcons, ledgerTokenIconId, type IconLedger } from '../asset-icon';
 import { escapeHtml } from '../html';
 import { t } from '../i18n';
 import { pinNativeFirst, isNativeCode } from './native-first';
@@ -30,6 +30,18 @@ const MARKS_KEY = 'opencharts:wallet-marks';
 
 let latestReport: PnlReport | null = null;
 const pnlWatchers = new Set<(report: PnlReport | null) => void>();
+
+let pnlLedger: () => IconLedger = () => 'xrpl';
+
+/** The DEX panel tells the PnL card which ledger is active, so token icons use Xahau ids on Xahau. */
+export function setPnlLedgerSource(fn: () => IconLedger): void {
+  pnlLedger = fn;
+}
+
+/** Icon id for a PnL token row on the given ledger (native row gives XRP / XAH). */
+export function pnlTokenIconId(ledger: IconLedger, currency: string, issuer?: string | null): string {
+  return ledgerTokenIconId(ledger, currency, issuer || null);
+}
 
 export function latestPnlReport(): PnlReport | null {
   return latestReport;
@@ -212,7 +224,7 @@ export function initWatchWallet(opts: {
     const rows = tokens.map((row) => {
       const pnl = row.realizedXrp + row.unrealizedXrp;
       const code = /^[0-9A-Fa-f]{40}$/.test(row.currency) ? decodeXrplCurrency(row.currency) : row.currency;
-      const id = row.issuer ? `gt:xrpl:${row.currency}.${row.issuer}_XRP` : 'XRP';
+      const id = pnlTokenIconId(pnlLedger(), row.currency, row.issuer);
       return `<div class="pnl-token"><span class="pnl-token-name">${assetIconHtml('dex', id, code)}<strong>${escapeHtml(code)}</strong></span><strong class="${toneOf(pnl)}">${signed(pnl)} XRP</strong></div>`;
     }).join('');
     kpis.innerHTML = `<section class="pnl-card">

@@ -27,7 +27,7 @@
         margin: 0;
         background: var(--bg);
         color: var(--text);
-        font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font: 18px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       }
       main {
         max-width: 42rem;
@@ -35,12 +35,12 @@
         padding: 2rem 1.25rem 4rem;
       }
       h1, h2 { color: var(--heading); font-weight: 700; }
-      h1 { font-size: 1.6rem; margin: 0 0 0.35rem; }
-      h2 { font-size: 1.15rem; margin: 1.75rem 0 0.5rem; }
+      h1 { font-size: 1.75rem; margin: 0 0 0.35rem; }
+      h2 { font-size: 1.3rem; margin: 1.75rem 0 0.5rem; }
       p, li { margin: 0.55rem 0; }
       ul { padding-left: 1.2rem; }
       .muted, .updated { color: var(--muted); }
-      .updated { font-size: 0.9rem; margin-bottom: 1.5rem; }
+      .updated { font-size: 1rem; margin-bottom: 1.5rem; }
       a { color: var(--accent); text-decoration: none; }
       a:hover, a:focus-visible { text-decoration: underline; }
       hr {
@@ -48,7 +48,9 @@
         border-top: 1px solid var(--border);
         margin: 2.25rem 0;
       }
-      nav { margin-bottom: 1.5rem; font-size: 0.95rem; }
+      nav { margin-bottom: 1.5rem; font-size: 1rem; }
+      h3 { color: var(--heading); font-size: 1.15rem; margin: 1.4rem 0 0.4rem; }
+      button { font: inherit; font-size: 1rem; }
       .privacy-brand a {
         display: inline-flex;
         align-items: center;
@@ -68,7 +70,7 @@
     <main>
       <nav class="privacy-brand"><a href="./"><img class="brand-mark" src="./favicon.svg" width="24" height="24" alt="" />Swapwick</a></nav>
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: 14 December 2026</p>
+      <p class="updated">Last updated: 18 December 2026</p>
       <p>Operator: Mateusz Płaszczyński.</p>
       <p>
         Swapwick is an open-source XRPL and Xahau terminal at
@@ -81,7 +83,9 @@
       <ul>
         <li>XRPL and Xahau public ledger nodes (order books, AMM, and account history).</li>
         <li>xrplmeta, for token icons and issuer metadata.</li>
+        <li>Gravatar (www.gravatar.com), IPFS (ipfs.io) and CoinGecko (coin-images.coingecko.com), only to load token logo images.</li>
         <li>GeckoTerminal, for prices and candles.</li>
+        <li>data.xahau.network, for Xahau market and ledger data.</li>
         <li>Our Cloudflare Worker at <a href="https://swapwick.com/api">swapwick.com/api</a>: a ledger proxy, a feedback note you choose to send, the Xaman public API key, and an anonymous visit count at /api/visits. If the Worker cannot be reached, the visit count comes from the public counter at abacus.jasoncameron.dev instead.</li>
         <li>Xaman, to exchange the one-time token, sign transactions, and optionally store drawings.</li>
         <li>Wallet address lookups on the public ledger when you paste or watch an r-address.</li>
@@ -92,7 +96,7 @@
 
       <h2>Contact</h2>
       <p>Email: <!--email_off--><a href="mailto:hello@swapwick.com">hello@swapwick.com</a><!--/email_off--></p>
-      <p>Support: <a href="https://swapwick.com/support/">https://swapwick.com/support/</a></p>
+      <p>Support: <a href="./support/">https://swapwick.com/support/</a></p>
       <p>
         Questions:
         <a href="https://github.com/sellthenews/swapwick/issues">GitHub issues</a>.
@@ -101,7 +105,7 @@
       <hr />
 
       <h1 lang="pl">Polityka prywatności</h1>
-      <p class="updated" lang="pl">Ostatnia aktualizacja: 14 grudnia 2026</p>
+      <p class="updated" lang="pl">Ostatnia aktualizacja: 18 grudnia 2026</p>
       <p lang="pl">Operator: Mateusz Płaszczyński.</p>
       <p lang="pl">
         Swapwick to otwarty terminal XRPL i Xahau pod adresem
@@ -114,7 +118,9 @@
       <ul lang="pl">
         <li>Publiczne węzły XRPL i Xahau (arkusze zleceń, AMM i historia konta).</li>
         <li>xrplmeta, ikony tokenów i metadane emitentów.</li>
+        <li>Gravatar (www.gravatar.com), IPFS (ipfs.io) i CoinGecko (coin-images.coingecko.com), wyłącznie do wczytania obrazków logo tokenów.</li>
         <li>GeckoTerminal, ceny i świece.</li>
+        <li>data.xahau.network, dane rynku i ledgeru Xahau.</li>
         <li>Nasz Cloudflare Worker pod adresem <a href="https://swapwick.com/api">swapwick.com/api</a>: pośrednik ledgeru, notatka, którą sam wyślesz, publiczny klucz API Xaman oraz anonimowy licznik odwiedzin pod /api/visits. Gdy Worker jest nieosiągalny, licznik odwiedzin pochodzi z publicznego licznika abacus.jasoncameron.dev.</li>
         <li>Xaman: wymiana jednorazowego tokenu, podpisywanie transakcji i opcjonalny zapis rysunków.</li>
         <li>Odczyt adresu portfela w publicznym ledgerze, gdy wkleisz albo obserwujesz adres r.</li>
@@ -125,7 +131,7 @@
 
       <h2 lang="pl">Kontakt</h2>
       <p lang="pl">E-mail: <!--email_off--><a href="mailto:hello@swapwick.com">hello@swapwick.com</a><!--/email_off--></p>
-      <p lang="pl">Pomoc: <a href="https://swapwick.com/support/">https://swapwick.com/support/</a></p>
+      <p lang="pl">Pomoc: <a href="./support/">https://swapwick.com/support/</a></p>
       <p lang="pl">
         Pytania:
         <a href="https://github.com/sellthenews/swapwick/issues">zgłoszenia na GitHubie</a>.

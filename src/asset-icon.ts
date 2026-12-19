@@ -2,11 +2,16 @@
 // Copyright (C) 2026 Swapwick contributors
 
 import { getStocksProxyUrl } from './config';
+import { xahauTokenInfo } from './dex/xahau-pairs';
 import { xrplListedIcon } from './dex/xrpl-tokens';
 import { lookupDexPair } from './sources/dex';
-import { GECKO_API, currencyCode } from './sources/dex-networks';
+import { GECKO_API, currencyCode, getDexNetwork } from './sources/dex-networks';
+import { ledgerRpc } from './sources/ledger-rpc';
+import { decodeXrplCurrency, encodeXrplCurrency } from './sources/ledger-tokens';
 
-const CACHE_KEY = 'opencharts:asset-icons:v1';
+// v3: re-evaluates v2 misses with the issuer-icon, Gravatar and well-known logo fallbacks.
+export const ICON_CACHE_KEY = 'opencharts:asset-icons:v3';
+const CACHE_KEY = ICON_CACHE_KEY;
 const CACHE_MAX = 500;
 const HIT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 24 * 60 * 60 * 1000;
@@ -30,6 +35,151 @@ const CRYPTO_SLUG: Record<string, string> = {
   STETH: 'eth',
   WSTETH: 'eth',
 };
+
+/* ---------------- local logos for the native coins ---------------- */
+
+// XRP: the X-mark in white on the dark XRP badge, with a faint ring so it stays round on dark panels.
+const XRP_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#23292f"/><circle cx="16" cy="16" r="15.5" fill="none" stroke="#fff" stroke-opacity=".2"/><path fill="#fff" d="M8.2 8.5h2.7l3.4 3.4a2.4 2.4 0 0 0 3.4 0l3.4-3.4h2.7l-4.6 4.6a4.3 4.3 0 0 1-6.1 0zM23.8 23.5h-2.7l-3.4-3.4a2.4 2.4 0 0 0-3.4 0l-3.4 3.4H8.2l4.6-4.6a4.3 4.3 0 0 1 6.1 0z"/></svg>';
+// XAH: the Xahau X-mark (from the Xahau wordmark) in black on a white badge with a thin grey ring for light panels.
+const XAH_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#fff"/><circle cx="16" cy="16" r="15.5" fill="none" stroke="#0f172a" stroke-opacity=".22"/><g transform="translate(8.5 8.6) scale(.375)" fill="#0b0b0b"><path d="M20.4434 10.9014L26.8457 0.0039H39.3701L26.6777 19.9453L31.6494 27.168L19.6064 28.4375L19.5811 28.4795L19.5449 28.4277L12.9736 39.6064H0.4492L13.3105 19.3281L0 0.0039H12.9736L20.4434 10.9014Z"/><path d="M40.2129 39.6064H27.2393L23.7236 34.499L35.9688 33.4414L40.2129 39.6064Z"/></g></svg>';
+
+function svgDataUri(svg: string): string {
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+/** Crisp vector logos for native XRP and XAH. They never need the network. */
+export const NATIVE_LOGOS: Readonly<Record<'XRP' | 'XAH', string>> = {
+  XRP: svgDataUri(XRP_SVG),
+  XAH: svgDataUri(XAH_SVG),
+};
+
+/** Logos for well-known wrapped tokens whose xrplmeta icon is missing (xrplmeta serves '.../icon/null.null'). */
+const WELL_KNOWN_ICONS: Readonly<Record<string, string>> = {
+  'FLR.rcxJwVnftZzXqyH9YheB8TgeiZUhNo1Eu': 'https://coin-images.coingecko.com/coins/images/28624/small/FLR-icon200x200.png',
+  'SGB.rctArjqVvTHihekzDeecKo6mkTYTUSBNc': 'https://coin-images.coingecko.com/coins/images/18663/small/SGB_512x512.png',
+  // Top XRPL tokens with no xrplmeta icon and no issuer EmailHash; logos checked by eye and bundled locally.
+  'PHNIX.rDFXbW2ZZCG5WgPtqwNiA2xZokLMm9ivmN': './icons/tokens/PHNIX.png',
+  'FUZZY.rhCAT4hRdi2Y9puNdkpMzxrdKa5wkppR62': './icons/tokens/FUZZY.png',
+  'EVR.ra9g3LAJm9xJu8Awe7oWzR6VXFB1mpFtSe': './icons/tokens/EVR.png',
+  'ARMY.rGG3wQ4kUzd7Jnmk1n5NWPZjjut62kCBfC': './icons/tokens/ARMY.png',
+  'CRYPTO.rRbiKwcueo6MchUpMFDce9XpDwHhRLPFo': './icons/tokens/CRYPTO.png',
+  'MAG.rXmagwMmnFtVet3uL26Q2iwk287SRvVMJ': './icons/tokens/MAG.png',
+  'CORE.rcoreNywaoz2ZCQ8Lg2EbSLnGuRBmun6D': './icons/tokens/CORE.png',
+};
+
+/** Bundled logo paths ('./icons/...') become absolute against the page so they pass the URL check and work under any base. */
+export function absoluteIconUrl(url: string): string {
+  if (!url.startsWith('./')) return url;
+  try {
+    const base = typeof document !== 'undefined' && document.baseURI ? document.baseURI : 'https://localhost/';
+    return new URL(url, base).href;
+  } catch {
+    return url;
+  }
+}
+
+const IPFS_GATEWAY = 'https://ipfs.io/ipfs/';
+
+/**
+ * Normalizes an icon link from token metadata: ipfs://CID/path -> HTTPS gateway, http:// -> https://.
+ * Returns null for placeholders ('.../null.null', 'missing.png') and non-image schemes.
+ */
+export function normalizeIconUrl(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
+  let raw = url.trim();
+  if (!raw) return null;
+  const ipfs = /^ipfs:\/\/(?:ipfs\/)?(.+)$/i.exec(raw);
+  if (ipfs) raw = IPFS_GATEWAY + ipfs[1]!.replace(/^\/+/, '');
+  else if (/^http:\/\//i.test(raw)) raw = 'https://' + raw.slice(7);
+  else if (/^(?:Qm[1-9A-HJ-NP-Za-km-z]{44}|bafy[a-z2-7]{20,})(?:\/.*)?$/.test(raw)) raw = IPFS_GATEWAY + raw;
+  raw = absoluteIconUrl(raw);
+  return isUsableIconUrl(raw) ? raw : null;
+}
+
+const BAD_ICON_FILE = /(^|\/)(null|undefined|nan|none|false)(\.(null|undefined|png|jpe?g|svg|webp|gif|ico))?$/i;
+const BAD_ICON_DIR = /\/(null|undefined)\//i;
+
+/** True for an icon URL worth putting in an img src: http(s) or a data:image, and not a placeholder like '.../null.null'. */
+export function isUsableIconUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const raw = url.trim();
+  if (!raw || raw !== url) return false;
+  if (/^data:image\/[a-z0-9.+-]+[;,]/i.test(raw)) return raw.length > 32;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname.toLowerCase();
+  if (!host || !host.includes('.') || host.split('.').every((part) => /^(null|undefined|nan|none)$/.test(part))) return false;
+  const path = parsed.pathname;
+  if (!path || path === '/' || BAD_ICON_FILE.test(path) || BAD_ICON_DIR.test(path)) return false;
+  if (/(^|\/)missing\.png$/i.test(path)) return false;
+  return true;
+}
+
+export type IconLedger = 'xrpl' | 'xahau';
+
+export interface IconTokenRef {
+  ledger: IconLedger;
+  /** Ledger currency, decoded (RLUSD, not the 40-hex form). */
+  currency: string;
+  issuer: string;
+}
+
+const ISSUER = 'r[1-9A-HJ-NP-Za-km-z]{24,34}';
+const GT_TOKEN_ID = new RegExp('^gt:(xrpl|xahau):([A-Za-z0-9]{1,40})[.](' + ISSUER + ')_[A-Za-z0-9.]+$');
+const BOOK_TOKEN_ID = new RegExp('^book:(xrpl|xahau):([A-Za-z0-9]{1,40})[.](' + ISSUER + '):');
+
+export function ledgerNative(ledger: IconLedger): 'XRP' | 'XAH' {
+  return ledger === 'xahau' ? 'XAH' : 'XRP';
+}
+
+/** Icon id for a ledger asset on the active ledger: native gives 'XRP' / 'XAH', issued gives 'gt:<ledger>:<hex>.<issuer>_<native>'. */
+export function ledgerTokenIconId(ledger: IconLedger, currency: string, issuer?: string | null): string {
+  const native = ledgerNative(ledger);
+  if (!issuer) return native;
+  return 'gt:' + ledger + ':' + encodeXrplCurrency(decodeXrplCurrency(currency)) + '.' + issuer + '_' + native;
+}
+
+/** The issued token behind an icon id, read from the id itself (works before the token list has loaded). */
+export function parseIconToken(pairId: string): IconTokenRef | null {
+  const m = GT_TOKEN_ID.exec(pairId) ?? BOOK_TOKEN_ID.exec(pairId);
+  if (!m) return null;
+  return { ledger: m[1] as IconLedger, currency: decodeXrplCurrency(m[2]!), issuer: m[3]! };
+}
+
+function plainTicker(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]+/g, '');
+}
+
+/** Issued token for the icon's base side, or null when the base is native or unknown. */
+function iconTokenRef(pairId: string, label: string): IconTokenRef | null {
+  const pair = lookupDexPair(pairId);
+  if (pair && (pair.networkId === 'xrpl' || pair.networkId === 'xahau')) {
+    const ledger = pair.networkId as IconLedger;
+    const ticker = baseTicker(label, pairId);
+    if (pair.baseIssuer) return { ledger, currency: decodeXrplCurrency(pair.base), issuer: pair.baseIssuer };
+    // Stablecoin pairs shown as XRP/RLUSD keep the token on the quote side.
+    if (pair.quoteIssuer && plainTicker(decodeXrplCurrency(pair.quote)) === ticker) {
+      return { ledger, currency: decodeXrplCurrency(pair.quote), issuer: pair.quoteIssuer };
+    }
+    if (pair.kind !== 'amm') return null;
+  }
+  return parseIconToken(pairId);
+}
+
+/** Local logo when the icon's base asset is native XRP or XAH (never an issued token that copies the name). */
+export function nativeLogoFor(sourceId: string, pairId: string, label: string): string | null {
+  const id = pairId.trim().toUpperCase();
+  if (id === 'XRP' || id === 'XAH') return NATIVE_LOGOS[id];
+  const ticker = baseTicker(label, pairId);
+  if (ticker !== 'XRP' && ticker !== 'XAH') return null;
+  if (sourceId === 'dex' && iconTokenRef(pairId, label)) return null;
+  return NATIVE_LOGOS[ticker];
+}
 
 interface CacheEntry {
   url: string | null;
@@ -72,11 +222,25 @@ function writeDisk(): void {
   }
 }
 
+/** URLs that failed to load in this session; the next candidate is used instead. */
+const failedUrls = new Set<string>();
+
+/** Marks a logo URL as failed so the next candidate in the chain is used (also used by tests). */
+export function markAssetIconFailed(url: string): void {
+  failedUrls.add(url);
+}
+
+function entryOk(entry: CacheEntry | undefined): entry is CacheEntry {
+  if (!entry || !isFresh(entry)) return false;
+  return entry.url == null || (isUsableIconUrl(entry.url) && !failedUrls.has(entry.url));
+}
+
 function cacheGet(key: string): CacheEntry | undefined {
   const mem = memory.get(key);
-  if (mem && isFresh(mem)) return mem;
+  if (entryOk(mem)) return mem;
+  if (mem) memory.delete(key);
   const disk = readDisk()[key];
-  if (disk && isFresh(disk)) {
+  if (entryOk(disk)) {
     memory.set(key, disk);
     return disk;
   }
@@ -84,8 +248,20 @@ function cacheGet(key: string): CacheEntry | undefined {
 }
 
 function cacheSet(key: string, url: string | null): void {
-  memory.set(key, { url, at: now() });
+  memory.set(key, { url: isUsableIconUrl(url) ? url : null, at: now() });
   writeDisk();
+}
+
+function cacheDrop(key: string): void {
+  memory.delete(key);
+  try {
+    const disk = readDisk();
+    if (!(key in disk)) return;
+    delete disk[key];
+    localStorage.setItem(CACHE_KEY, JSON.stringify(disk));
+  } catch {
+    /* quota or private mode */
+  }
 }
 
 export function cacheKey(sourceId: string, pairId: string): string {
@@ -124,12 +300,14 @@ function escapeHtml(value: string): string {
 export function assetIconHtml(sourceId: string, pairId: string, label: string): string {
   const letter = assetLetter(label, pairId);
   const color = assetColor(label, pairId);
-  const cached = cacheGet(cacheKey(sourceId, pairId));
-  const img = cached?.url
-    ? `<img src="${escapeHtml(cached.url)}" alt="" draggable="false" />`
+  const local = nativeLogoFor(sourceId, pairId, label);
+  const url = local ?? cacheGet(cacheKey(sourceId, pairId))?.url ?? null;
+  const img = url
+    ? `<img src="${escapeHtml(url)}" alt="" draggable="false" />`
     : '';
-  const ready = cached?.url ? ' has-img' : '';
-  return `<span class="asset-icon${ready}" data-icon-source="${escapeHtml(sourceId)}" data-icon-pair="${escapeHtml(pairId)}" data-icon-label="${escapeHtml(label)}" style="--asset-icon-bg:${color}" aria-hidden="true"><span class="asset-icon-letter">${escapeHtml(letter)}</span>${img}</span>`;
+  const ready = url ? ' has-img' : '';
+  const native = local ? ' is-native" data-icon-local="1' : '';
+  return `<span class="asset-icon${ready}${native}" data-icon-source="${escapeHtml(sourceId)}" data-icon-pair="${escapeHtml(pairId)}" data-icon-label="${escapeHtml(label)}" style="--asset-icon-bg:${color}" aria-hidden="true"><span class="asset-icon-letter">${escapeHtml(letter)}</span>${img}</span>`;
 }
 
 function cryptoSlug(ticker: string): string {
@@ -198,10 +376,48 @@ async function fetchJson(url: string): Promise<unknown | null> {
   }
 }
 
-function listedIcon(pairId: string): string | null {
-  const pair = lookupDexPair(pairId);
-  if (!pair?.baseIssuer || (pair.networkId !== 'xrpl' && pair.networkId !== 'xahau')) return null;
-  return xrplListedIcon(pair.base, pair.baseIssuer);
+const jsonOnce = new Map<string, Promise<unknown | null>>();
+
+/** One request per URL per session (a retry after a failed image reuses the answer). */
+function fetchJsonOnce(url: string): Promise<unknown | null> {
+  let task = jsonOnce.get(url);
+  if (!task) {
+    task = fetchJson(url);
+    jsonOnce.set(url, task);
+  }
+  return task;
+}
+
+/**
+ * Token logo candidates in order:
+ * listed token icon, Xahau proxy icon, xrplmeta meta.token.icon then meta.issuer.icon,
+ * issuer EmailHash -> Gravatar (d=404), bundled well-known logo; an XAH IOU ends with the XAH logo.
+ */
+export async function tokenIconCandidates(ref: IconTokenRef): Promise<string[]> {
+  const out: string[] = [];
+  const add = (url: unknown): void => {
+    const norm = normalizeIconUrl(url);
+    if (norm && !out.includes(norm)) out.push(norm);
+  };
+  const code = decodeXrplCurrency(ref.currency);
+  add(xrplListedIcon(code, ref.issuer));
+  if (ref.ledger === 'xahau') {
+    for (const cur of [ref.currency, encodeXrplCurrency(ref.currency)]) add(xahauTokenInfo(cur, ref.issuer)?.icon);
+  }
+  // xrplmeta indexes XRPL tokens; also covers listed rows whose icon was not stored.
+  if (ref.ledger !== 'xahau' || !out.length) {
+    for (const icon of iconsFromXrplMeta(await fetchJsonOnce(xrplMetaUrl(code, ref.issuer)))) add(icon);
+  }
+  const gravatar = await gravatarIconForIssuer(ref.ledger, ref.issuer);
+  if (gravatar) add(gravatar);
+  add(WELL_KNOWN_ICONS[plainTicker(code) + '.' + ref.issuer]);
+  if (plainTicker(code) === 'XAH') add(NATIVE_LOGOS.XAH);
+  return out;
+}
+
+export async function resolveTokenIcon(ref: IconTokenRef): Promise<string | null> {
+  const candidates = await tokenIconCandidates(ref);
+  return candidates.find((url) => !failedUrls.has(url)) ?? null;
 }
 
 function xrplMetaUrl(currency: string, issuer: string): string {
@@ -209,30 +425,54 @@ function xrplMetaUrl(currency: string, issuer: string): string {
   return `https://s1.xrplmeta.org/token/${encodeURIComponent(code)}:${encodeURIComponent(issuer)}`;
 }
 
-function iconFromXrplMeta(body: unknown): string | null {
-  if (!body || typeof body !== 'object') return null;
-  const meta = (body as { meta?: { token?: { icon?: unknown } } }).meta;
-  const icon = meta?.token?.icon;
-  return typeof icon === 'string' && icon.startsWith('https://') ? icon : null;
+/** xrplmeta icons: meta.token.icon first, then meta.issuer.icon. Unnormalized, in priority order. */
+export function iconsFromXrplMeta(body: unknown): string[] {
+  if (!body || typeof body !== 'object') return [];
+  const meta = (body as { meta?: { token?: { icon?: unknown }; issuer?: { icon?: unknown } } }).meta;
+  const out: string[] = [];
+  for (const icon of [meta?.token?.icon, meta?.issuer?.icon]) {
+    if (typeof icon === 'string' && icon.trim() && !out.includes(icon)) out.push(icon);
+  }
+  return out;
+}
+
+/** Gravatar URL for an on-chain EmailHash (MD5 hex); 404 when the hash has no Gravatar, so onerror moves on. */
+export function gravatarUrlFromEmailHash(hash: unknown): string | null {
+  if (typeof hash !== 'string') return null;
+  const h = hash.trim().toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(h) || /^0{32}$/.test(h)) return null;
+  return `https://www.gravatar.com/avatar/${h}?d=404&s=64`;
+}
+
+const gravatarByIssuer = new Map<string, Promise<string | null>>();
+
+/** One account_info per issuer per session; only runs after the earlier logo sources missed. */
+function gravatarIconForIssuer(ledger: IconLedger, issuer: string): Promise<string | null> {
+  const key = `${ledger}:${issuer}`;
+  let task = gravatarByIssuer.get(key);
+  if (!task) {
+    task = (async () => {
+      const net = getDexNetwork(ledger);
+      if (!net) return null;
+      try {
+        const res = await ledgerRpc<{ account_data?: { EmailHash?: unknown } }>(net, 'account_info', { account: issuer, ledger_index: 'validated' }, { attempts: 1 });
+        return gravatarUrlFromEmailHash(res?.account_data?.EmailHash);
+      } catch {
+        return null;
+      }
+    })();
+    gravatarByIssuer.set(key, task);
+  }
+  return task;
 }
 
 async function resolveXrplIcon(pairId: string, label: string): Promise<string | null> {
-  const ticker = baseTicker(label, pairId);
-  const pair = lookupDexPair(pairId);
-  const native = pair?.networkId === 'xahau' ? 'XAH' : 'XRP';
-  const listed = listedIcon(pairId);
-  if (listed) return listed;
-  if (pair?.baseIssuer) {
-    const body = await fetchJson(xrplMetaUrl(pair.base, pair.baseIssuer));
-    const icon = iconFromXrplMeta(body);
+  const ref = iconTokenRef(pairId, label);
+  if (ref) {
+    const icon = await resolveTokenIcon(ref);
     if (icon) return icon;
   }
-  if (ticker !== native && pair?.quoteIssuer && pair.quote.toUpperCase() === ticker) {
-    const body = await fetchJson(xrplMetaUrl(pair.quote, pair.quoteIssuer));
-    const icon = iconFromXrplMeta(body);
-    if (icon) return icon;
-  }
-  return firstWorkingImage(cryptoIconUrls(ticker));
+  return firstWorkingImage(cryptoIconUrls(baseTicker(label, pairId)));
 }
 
 async function geckoJson(path: string): Promise<unknown | null> {
@@ -258,7 +498,7 @@ function geckoImageFromPool(body: unknown): string | null {
   const included = row.included ?? [];
   const token = included.find((item) => item.id === baseId) ?? included[0];
   const image = token?.attributes?.image_url;
-  if (typeof image === 'string' && image.startsWith('http') && !image.includes('missing.png')) return image;
+  if (isUsableIconUrl(image) && image.startsWith('http')) return image;
   return null;
 }
 
@@ -273,10 +513,12 @@ async function resolveGeckoIcon(pairId: string, label: string): Promise<string |
 }
 
 async function resolveUrl(sourceId: string, pairId: string, label: string): Promise<string | null> {
+  const local = nativeLogoFor(sourceId, pairId, label);
+  if (local) return local;
   const ticker = baseTicker(label, pairId);
   if (sourceId === 'dex') {
     const pair = lookupDexPair(pairId);
-    if (pair?.networkId === 'xrpl' || pair?.networkId === 'xahau' || pairId.startsWith('amm:') || pairId.startsWith('book:')) {
+    if (pair?.networkId === 'xrpl' || pair?.networkId === 'xahau' || pairId.startsWith('amm:') || pairId.startsWith('book:') || parseIconToken(pairId)) {
       return resolveXrplIcon(pairId, label);
     }
     if (pairId.startsWith('gt:')) return resolveGeckoIcon(pairId, label);
@@ -291,6 +533,8 @@ async function resolveUrl(sourceId: string, pairId: string, label: string): Prom
 }
 
 export async function resolveAssetIconUrl(sourceId: string, pairId: string, label: string): Promise<string | null> {
+  const local = nativeLogoFor(sourceId, pairId, label);
+  if (local) return local;
   const key = cacheKey(sourceId, pairId);
   const cached = cacheGet(key);
   if (cached) return cached.url;
@@ -314,7 +558,7 @@ export async function resolveAssetIconUrl(sourceId: string, pairId: string, labe
 
 function applyIcon(el: HTMLElement, url: string | null): void {
   el.querySelector('img')?.remove();
-  if (!url) {
+  if (!url || !isUsableIconUrl(url)) {
     el.classList.remove('has-img');
     return;
   }
@@ -322,13 +566,31 @@ function applyIcon(el: HTMLElement, url: string | null): void {
   img.alt = '';
   img.draggable = false;
   img.referrerPolicy = 'no-referrer';
-  img.src = url;
   img.addEventListener('error', () => {
     img.remove();
     el.classList.remove('has-img');
+    void retryAfterError(el, url);
   });
+  img.src = url;
   el.append(img);
   el.classList.add('has-img');
+}
+
+/** A logo failed to load (404, HTTP 402, bad file): forget it and try the next source before the letter. */
+async function retryAfterError(el: HTMLElement, badUrl: string): Promise<void> {
+  markAssetIconFailed(badUrl);
+  const sourceId = el.dataset.iconSource ?? '';
+  const pairId = el.dataset.iconPair ?? '';
+  const label = el.dataset.iconLabel ?? el.textContent ?? '';
+  if (!sourceId || !pairId) return;
+  const tries = Number(el.dataset.iconTries ?? '0');
+  if (tries >= 6) return;
+  el.dataset.iconTries = String(tries + 1);
+  const key = cacheKey(sourceId, pairId);
+  if (memory.get(key)?.url === badUrl || readDisk()[key]?.url === badUrl) cacheDrop(key);
+  const next = await resolveAssetIconUrl(sourceId, pairId, label);
+  if (!el.isConnected || !next || next === badUrl || failedUrls.has(next)) return;
+  applyIcon(el, next);
 }
 
 async function fillIcon(el: HTMLElement): Promise<void> {
@@ -364,12 +626,14 @@ export function hydrateAssetIcons(root: ParentNode = document): void {
   const nodes = root.querySelectorAll<HTMLElement>('.asset-icon[data-icon-source]');
   const io = getObserver();
   for (const el of nodes) {
+    if (el.dataset.iconLocal === '1') continue;
     const sourceId = el.dataset.iconSource ?? '';
     const pairId = el.dataset.iconPair ?? '';
     const cached = sourceId && pairId ? cacheGet(cacheKey(sourceId, pairId)) : undefined;
     if (cached?.url && !el.querySelector('img')) applyIcon(el, cached.url);
     if (cached) continue;
-    if (io) io.observe(el);
+    // Token pills hide the icon until a logo has loaded (display:none never intersects), so they load right away.
+    if (io && !el.closest('.token-pill, [data-icon-eager]')) io.observe(el);
     else void fillIcon(el);
   }
 }

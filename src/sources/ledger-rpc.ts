@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Swapwick contributors
 
+import { bucketStart } from './aggregate';
 import { getStocksProxyUrl } from '../config';
 import type { Candle } from './types';
 import { ledgerHttpUrls } from '../config/ledger-nodes';
@@ -715,11 +716,19 @@ export function tradesFromAccountTx(
   return out;
 }
 
-export function aggregateTrades(trades: LedgerTrade[], intervalSec: number): Candle[] {
+/**
+ * Build OHLC candles from trades. Trades may arrive newest-first (the Xahau trade
+ * feed does), so they are sorted by time before open/close are assigned.
+ * With `interval`, buckets follow the chart interval: ISO weeks start Monday
+ * 00:00 UTC and 1M starts on the 1st of the month (fixed-size buckets from the
+ * epoch start weeks on Thursday).
+ */
+export function aggregateTrades(trades: LedgerTrade[], intervalSec: number, interval?: string): Candle[] {
   if (!trades.length || !(intervalSec > 0)) return [];
+  const ordered = [...trades].sort((a, b) => a.time - b.time);
   const map = new Map<number, Candle>();
-  for (const trade of trades) {
-    const time = Math.floor(trade.time / intervalSec) * intervalSec;
+  for (const trade of ordered) {
+    const time = interval ? bucketStart(trade.time, interval) : Math.floor(trade.time / intervalSec) * intervalSec;
     const bar = map.get(time);
     if (!bar) {
       map.set(time, {
@@ -786,7 +795,25 @@ export function midFromBooks(bids: number[], asks: number[]): BookQuote {
   return { bid, ask, mid };
 }
 
+const VALIDATED_TTL_MS = 4_000;
+const validatedCache = new Map<string, { at: number; value: Promise<{ index: number; closeTime: number }> }>();
+
+/**
+ * Validated ledger index. The Tokeny list asks for it once per token when it prices rows itself;
+ * a few seconds of sharing turns that into one request per ledger.
+ */
 export async function fetchValidatedLedger(network: DexNetwork): Promise<{ index: number; closeTime: number }> {
+  const hit = validatedCache.get(network.id);
+  if (hit && Date.now() - hit.at < VALIDATED_TTL_MS) return hit.value;
+  const value = fetchValidatedLedgerUncached(network);
+  validatedCache.set(network.id, { at: Date.now(), value });
+  value.catch(() => {
+    if (validatedCache.get(network.id)?.value === value) validatedCache.delete(network.id);
+  });
+  return value;
+}
+
+async function fetchValidatedLedgerUncached(network: DexNetwork): Promise<{ index: number; closeTime: number }> {
   const result = await ledgerRpc<{ ledger?: { ledger_index?: string | number; close_time?: number }; ledger_index?: number }>(
     network,
     'ledger',

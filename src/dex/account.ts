@@ -102,6 +102,25 @@ export interface HistoryRow {
   result: string;
   time: number;
   summary: string;
+  /** Tokens the row moved (for icons next to the summary). Missing in rows cached by older builds. */
+  tokens?: { currency: string; issuer?: string }[];
+}
+
+/** Assets behind the amounts of a history row, deduped, in the order they appear. */
+export function historyTokens(amounts: Array<LedgerAmount | { currency?: string; issuer?: string } | undefined>, native: string): { currency: string; issuer?: string }[] {
+  const out: { currency: string; issuer?: string }[] = [];
+  for (const a of amounts) {
+    if (a == null) continue;
+    let tok: { currency: string; issuer?: string } | null = null;
+    if (typeof a === 'string') tok = { currency: native };
+    else if (typeof a === 'object' && typeof a.currency === 'string' && a.currency) {
+      tok = a.issuer && !(a.currency === native && !a.issuer) ? { currency: decodeXrplCurrency(a.currency), issuer: a.issuer } : { currency: native };
+    }
+    if (!tok) continue;
+    if (out.some((x) => x.currency === tok!.currency && x.issuer === tok!.issuer)) continue;
+    out.push(tok);
+  }
+  return out;
 }
 
 /** Reserves at the time of writing: XRPL 1 + 0.2 per object; Xahau 1 + 0.2. Read live from server_info when possible. */
@@ -246,6 +265,11 @@ export async function fetchHistory(ledger: LedgerId, account: string, limit = HI
     if (!/^(OfferCreate|OfferCancel|Payment|TrustSet|AMMDeposit|AMMWithdraw|AMMCreate|AMMVote)$/.test(type)) continue;
     const result = String(item.meta?.TransactionResult ?? '');
     let summary = '';
+    let moved: Array<LedgerAmount | { currency?: string; issuer?: string } | undefined> = [];
+    if (type === 'OfferCreate') moved = [tx.TakerGets as LedgerAmount, tx.TakerPays as LedgerAmount];
+    else if (type === 'Payment') moved = [item.meta?.delivered_amount];
+    else if (type === 'TrustSet') moved = [tx.LimitAmount as { currency?: string; issuer?: string } | undefined];
+    else if (type !== 'OfferCancel') moved = [tx.Amount as LedgerAmount, tx.Amount2 as LedgerAmount];
     if (type === 'OfferCreate') summary = `${fmtAmount(tx.TakerGets as LedgerAmount, n.native)} → ${fmtAmount(tx.TakerPays as LedgerAmount, n.native)}`;
     else if (type === 'Payment') {
       const delivered = item.meta?.delivered_amount;
@@ -261,6 +285,7 @@ export async function fetchHistory(ledger: LedgerId, account: string, limit = HI
       result,
       time: typeof tx.date === 'number' ? rippleToUnix(tx.date) : 0,
       summary,
+      tokens: historyTokens(moved, n.native),
     });
   }
   return { rows, marker: res.marker };
