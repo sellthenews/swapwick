@@ -166,7 +166,7 @@ function formatPrice(price: number): string {
 function marketBadges(pairId: string): string {
   const bits: string[] = [];
   if (pairId.startsWith('amm:')) bits.push('<span class="mkt-badge">AMM</span>');
-  if (pairId === XRPL_DEFAULT_PAIR.id || VERIFIED_RWA.some((row) => pairId.includes(row.issuer))) bits.push('<span class="mkt-badge is-rwa">RWA</span>');
+  if (VERIFIED_RWA.some((row) => pairId.includes(row.issuer))) bits.push('<span class="mkt-badge is-rwa">RWA</span>');
   if (pairId.includes(':xahau:')) bits.push('<span class="mkt-badge is-xahau">XAHAU</span>');
   return bits.join('');
 }

@@ -10,15 +10,16 @@ const panel = readFileSync(new URL('../src/dex/panel.ts', import.meta.url), 'utf
 test('xApp: Trade (Market and Limit) and Swap sign in one click; the main button opens the Xaman sheet directly', () => {
   const stops = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n\s*if \(xappActive\(\)\) return;/g) ?? [];
   assert.equal(stops.length, 0, 'previewTrade and previewSwap no longer stop before sign() in the xApp');
-  const direct = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n(?:\s*\/\/[^\n]*\n)?\s*if \(xappActive\(\) && preview\) preview\.direct = true;\n\s*void sign\(\);/g) ?? [];
+  const direct = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n(?:\s*\/\/[^\n]*\n)?\s*if \(xappActive\(\) && preview\) preview\.direct = true;\n\s*(?:void|await) sign\(\);/g) ?? [];
   assert.equal(direct.length, 2, 'previewTrade and previewSwap go straight to sign()');
   // No second "Sign in Xaman" / "Cancel" review card for Trade and Swap.
   assert.doesNotMatch(panel, /data-sign-explain/);
   assert.doesNotMatch(panel, /function explainReview/);
   assert.match(panel, /if \(preview\.orderType === 'limit' \|\| preview\.orderType === 'market'\) return bareReview\(\);/);
   // The main button of Trade and Swap still runs the same build + checks before signing.
-  assert.match(panel, /if \(form\.dataset\.dexForm === 'trade'\) void previewTrade\(form\);/);
-  assert.match(panel, /else if \(form\.dataset\.dexForm === 'swap'\) void previewSwap\(form\);/);
+  assert.match(panel, /if \(kind === 'trade'\) await previewTrade\(form\);/);
+  assert.match(panel, /else if \(kind === 'swap'\) await previewSwap\(form\);/);
+  assert.match(panel, /if \(kind === 'trade' \|\| kind === 'swap'\) void runMainSign\(kind, form\);/);
 });
 
 test('xApp: a blocking problem in Trade or Swap stays visible under the main button after the direct attempt', () => {
@@ -61,7 +62,8 @@ test('xApp: Add trust line shows the trust-line review first; desktop still sign
   assert.match(card, /data-sign-cancel/);
   // Every sign() call left is either desktop-only or a user tap on a preview button.
   const calls = panel.match(/void sign\(\);/g) ?? [];
-  assert.equal(calls.length, 4, 'desktop trade, desktop swap, desktop trust add, preview Sign button');
+  assert.equal(calls.length, 2, 'desktop trust add, preview Sign button (Trade and Swap now await sign() inside runMainSign)');
+  assert.equal((panel.match(/await sign\(\);/g) ?? []).length, 3, 'trade, swap, AMM direct');
 });
 
 test('the trust-line explanation and issuer label exist in all 14 packs, each in its own language', () => {

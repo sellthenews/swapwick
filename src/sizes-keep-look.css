@@ -64,6 +64,7 @@ html.xapp #sym-modal-close,
 html.xapp #sym-cats button,
 html.xapp[data-xapp-tab="chart"] #app .xapp-chart-search,
 html.xapp #amm-pools-switch button,
+html.xapp button.token-pill,
 html.xapp span.token-pill,
 html.xapp .swap-slip-field,
 html.xapp .dex-watch button[type="submit"] {
@@ -74,6 +75,7 @@ html.xapp #sym-modal-close::after,
 html.xapp #sym-cats button::after,
 html.xapp[data-xapp-tab="chart"] #app .xapp-chart-search::after,
 html.xapp #amm-pools-switch button::after,
+html.xapp button.token-pill::after,
 html.xapp span.token-pill::after,
 html.xapp .swap-slip-field::after,
 html.xapp .dex-watch button[type="submit"]::after {
@@ -137,4 +139,59 @@ html.xapp[data-xapp-style="light"] #settings-menu #xapp-style-select {
 /* WebKit gives the native text field a taller intrinsic height (46px); pin it to the 40px touch height Chromium uses. */
 html.xapp .pay-row input {
   height: 40px;
+}
+
+/* Trade token pills are buttons that open the pair picker: same look as the earlier span pills. */
+button.token-pill {
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* Pair name in the Trade/Swap header opens the pair picker; looks like the plain name plus a chevron. */
+.dex-pair-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.dex-pair-pick:hover {
+  background: transparent;
+}
+.dex-pair-pick .chev,
+button.token-pill .chev {
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+html.xapp .dex-pair-pick {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+html.xapp .dex-pair-pick::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: max(100%, 40px);
+  transform: translate(-50%, -50%);
+}
+button.token-pill:hover {
+  background: #0b0f17;
+}
+html.xapp[data-xapp-style] button.token-pill:hover {
+  background: var(--bg);
 }

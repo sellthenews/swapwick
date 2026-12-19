@@ -229,6 +229,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   let slipFail: { pct: number; next: number; tab: 'swap' | 'trade' } | null = null;
   let slipWatchSeq = 0;
   let signing = false;
+  /** Trade/Swap main "Sign in Xaman": true from the tap until the attempt ends (opened, failed or rejected). Extra taps are ignored. */
+  let mainSignBusy = false;
+  /** A finger is down on a Trade/Swap form (between pointerdown and pointerup/cancel). */
+  let formPointerDown = false;
+  /** Until this time the form is not rebuilt: the short window after an amount field loses focus (the tap on the button follows). */
+  let formQuietUntil = 0;
+  let formQuietTimer: number | undefined;
   let signGen = 0;
   let amm: { reserveA: number; reserveB: number; lpSupply: number; lpCurrency: string; lpIssuer: string; fee: number; account: string } | null = null;
   let ammErr = '';
@@ -348,7 +355,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         ? verificationBadge('verified')
         : '';
     const pairName = code(quote) === 'XRP' || code(quote) === 'XAH' ? code(base) : `${code(base)}/${code(quote)}`;
-    pairEl.innerHTML = `<strong>${escapeHtml(pairName)}</strong> ${headBadge} <span class="dex-muted">${ledger === 'xahau' ? 'Xahau' : 'XRPL'}</span>${badges.join('')}`;
+    pairEl.innerHTML = `<button type="button" class="dex-pair-pick" data-pick-pair aria-haspopup="dialog" aria-label="${escapeHtml(`${pairName} · ${t('toolbar.searchField')}`)}"><strong>${escapeHtml(pairName)}</strong><span class="chev" aria-hidden="true">▾</span></button> ${headBadge} <span class="dex-muted">${ledger === 'xahau' ? 'Xahau' : 'XRPL'}</span>${badges.join('')}`;
   }
 
   /* ---------------- data ---------------- */
@@ -617,11 +624,78 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+  /**
+   * True while rebuilding the Trade/Swap form could pull the "Sign in Xaman" button out from under the finger:
+   * a field is focused, a finger is down on the form, a sign attempt is running, or an amount field just lost focus.
+   */
+  function formHeld(): boolean {
+    return formFieldFocused() || formPointerDown || mainSignBusy || signing || Date.now() < formQuietUntil;
+  }
+
+  function holdFormQuiet(ms = 500): void {
+    formQuietUntil = Math.max(formQuietUntil, Date.now() + ms);
+    if (formQuietTimer != null) window.clearTimeout(formQuietTimer);
+    formQuietTimer = window.setTimeout(() => {
+      formQuietTimer = undefined;
+      const wait = formQuietUntil - Date.now();
+      if (wait > 0) {
+        formQuietTimer = window.setTimeout(() => {
+          formQuietTimer = undefined;
+          releaseFormQuiet();
+        }, wait + 10);
+        return;
+      }
+      releaseFormQuiet();
+    }, ms + 10);
+  }
+
+  /** After the quiet window: catch up with a full paint if nothing holds the form any more. */
+  function releaseFormQuiet(): void {
+    if (!visible || (tab !== 'trade' && tab !== 'swap')) return;
+    if (formHeld()) return;
+    render();
+  }
+
   function refreshBookView(): void {
     if (tab !== 'book' && tab !== 'trade' && tab !== 'swap') return;
     if (tab === 'book') scheduleBookPaint();
-    else if (formFieldFocused()) softBookRefresh();
+    else if (formHeld()) softBookRefresh();
     else render();
+  }
+
+  /** Paint the busy/idle look of the main sign button in place, without rebuilding the form. */
+  function paintMainSignBusy(): void {
+    body.querySelectorAll<HTMLButtonElement>('[data-sign-main]').forEach((btn) => {
+      if (mainSignBusy) {
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        btn.textContent = t('dex.openXaman');
+      } else {
+        btn.removeAttribute('aria-busy');
+        // Back to the normal label right away; a full repaint (when allowed) restores the exact enabled state.
+        btn.textContent = t('dex.sign');
+        if (!signing) btn.disabled = false;
+      }
+    });
+  }
+
+  /** One attempt at a time: later taps while it runs are ignored instead of silently cancelling it. */
+  async function runMainSign(kind: string, form: HTMLFormElement): Promise<void> {
+    if (mainSignBusy || signing) return;
+    mainSignBusy = true;
+    paintMainSignBusy();
+    try {
+      if (kind === 'trade') await previewTrade(form);
+      else if (kind === 'swap') await previewSwap(form);
+    } finally {
+      mainSignBusy = false;
+      paintMainSignBusy();
+      // Restore the normal label and enabled state from the current form state.
+      if (!signing && !formFieldFocused() && (tab === 'trade' || tab === 'swap')) {
+        if (Date.now() < formQuietUntil || formPointerDown) softBookRefresh();
+        else render();
+      }
+    }
   }
 
   function drawDepth(): void {
@@ -897,7 +971,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       return `<label class="token-pill"><span class="swap-pill-icon" data-swap-icon="${selectName}" data-icon-key="${escapeHtml(assetKey(asset))}">${assetIcon(asset)}</span><select name="${selectName}">${opts}</select></label>`;
     }
     // Show the token icon only when a real image exists; otherwise just the symbol, like the Swap picker.
-    return `<span class="token-pill">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}<span class="chev" aria-hidden="true">▾</span></span>`;
+    // Trade pills look like a dropdown (chevron), so they open the pair picker, like the pair name in the header.
+    return `<button type="button" class="token-pill" data-pick-pair aria-haspopup="dialog" aria-label="${escapeHtml(`${code(asset)} · ${t('toolbar.searchField')}`)}">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}<span class="chev" aria-hidden="true">▾</span></button>`;
   }
 
   function amountCard(label: string, name: string, asset: Asset, balance: number | null, extra = '', selectName?: string, choices?: Asset[]): string {
@@ -940,7 +1015,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         ${priceCard}
       </div>
       <div class="trade-sum" data-trade-sum></div>
-      <button type="button" class="dex-sign-main" data-sign-main ${gate.blocked || signing ? 'disabled' : ''}>${escapeHtml(t('dex.sign'))}</button>
+      <button type="button" class="dex-sign-main" data-sign-main ${gate.blocked || signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
       ${custodyNote()}
       ${previewHtml()}
     </form>`;
@@ -1026,7 +1101,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       <div class="trade-sum swap-sum-card" data-swap-sum>
         <div data-dex-fees></div>
       </div>
-      <button type="button" class="dex-sign-main" data-sign-main ${swapRiskBlocked() || gate.blocked || signing ? 'disabled' : ''}>${escapeHtml(t('dex.sign'))}</button>
+      <button type="button" class="dex-sign-main" data-sign-main ${swapRiskBlocked() || gate.blocked || signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
       ${custodyNote()}
       ${previewHtml()}
     </form>`;
@@ -2786,7 +2861,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (!publish() || seq !== reviewSeq || reviewProblem()) return;
     // xApp and web alike: the main "Sign in Xaman" tap opens the Xaman sign sheet right away.
     if (xappActive() && preview) preview.direct = true;
-    void sign();
+    await sign();
   }
 
   async function previewSwap(form: HTMLFormElement): Promise<void> {
@@ -2892,7 +2967,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (!publish() || seq !== reviewSeq || reviewProblem()) return;
     // xApp and web alike: the main "Sign in Xaman" tap opens the Xaman sign sheet right away.
     if (xappActive() && preview) preview.direct = true;
-    void sign();
+    await sign();
   }
 
   function previewDeposit(form: HTMLFormElement): void {
@@ -3427,11 +3502,16 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const go = el.closest<HTMLButtonElement>('[data-sign-main]');
     if (go) {
       ev.preventDefault();
-      if (go.disabled) return;
+      if (go.disabled || mainSignBusy || signing) return;
       const form = go.closest<HTMLFormElement>('form');
       if (!form) return;
-      if (form.dataset.dexForm === 'trade') void previewTrade(form);
-      else if (form.dataset.dexForm === 'swap') void previewSwap(form);
+      const kind = form.dataset.dexForm ?? '';
+      if (kind === 'trade' || kind === 'swap') void runMainSign(kind, form);
+      return;
+    }
+    if (el.closest('[data-pick-pair]')) {
+      // Same action as the pair search button: open the pair picker.
+      document.querySelector<HTMLButtonElement>('#pair-btn')?.click();
       return;
     }
     const net = el.closest<HTMLElement>('[data-dex-net]');
@@ -3774,7 +3854,23 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   root.addEventListener('focusout', (ev) => {
     const target = ev.target as HTMLElement;
     if (target instanceof HTMLInputElement && target.name === 'swapSlip') onSwapSlipBlur(target);
+    // Tapping "Sign in Xaman" first blurs the amount field; keep the form (and the button) in place for that tap.
+    if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) && target.closest('[data-dex-form="trade"], [data-dex-form="swap"]')) holdFormQuiet();
   });
+
+  root.addEventListener('pointerdown', (ev) => {
+    const target = ev.target as HTMLElement;
+    if (target.closest?.('[data-dex-form="trade"], [data-dex-form="swap"]')) formPointerDown = true;
+  }, true);
+  const endFormPointer = (): void => {
+    if (!formPointerDown) return;
+    formPointerDown = false;
+    // The click follows pointerup; keep the button in place until it has been handled.
+    holdFormQuiet(400);
+  };
+  // On window: a finger lifted outside the panel must not leave the form held forever.
+  window.addEventListener('pointerup', endFormPointer, true);
+  window.addEventListener('pointercancel', endFormPointer, true);
 
   root.addEventListener('change', (ev) => {
     const target = ev.target as HTMLElement;
@@ -3798,8 +3894,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     ev.preventDefault();
     const form = ev.target as HTMLFormElement;
     const kind = form.dataset.dexForm;
-    if (kind === 'trade') void previewTrade(form);
-    else if (kind === 'swap') void previewSwap(form);
+    if (kind === 'trade' || kind === 'swap') void runMainSign(kind, form);
     else if (kind === 'amm-deposit') previewDeposit(form);
     else if (kind === 'amm-withdraw') previewWithdraw(form);
     else if (kind === 'watch') {
