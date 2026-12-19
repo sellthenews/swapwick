@@ -38,7 +38,7 @@ import { cancelPendingXamanSign, connectXaman, currentXappLedger, disconnectXama
 import { signWithWallet, walletSession } from './wallets';
 import { xappActive } from './xapp';
 import { formatAmountInput, parseAmount } from './amount';
-import { dualDepositMax, floorAmount, pairedAmount, pctOf, withdrawEstimate, type AmmAssetMode } from './amm-math';
+import { ammDepositNativeMax, dualDepositMax, floorAmount, floorForInput, pairedDepositAmount, pctOf, withdrawEstimate, type AmmAssetMode } from './amm-math';
 import {
   adaptiveSlippagePct,
   cachedRankPools,
@@ -1344,8 +1344,21 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return account.lines.find((l) => l.issuer === amm!.account && l.currency === amm!.lpCurrency)?.value ?? 0;
   }
 
+  /** True when the account already has the LP token trust line of the open pool (even with 0 LP). */
+  function ammHasLpLine(): boolean {
+    if (!amm || !account) return false;
+    return account.lines.some((l) => l.issuer === amm!.account && l.currency === amm!.lpCurrency);
+  }
+
+  /**
+   * What AMM Deposit (Wpłać) may use. Token: the trust-line balance.
+   * Native XRP / XAH: spendable minus a small margin, and minus the LP token trust line reserve
+   * (0.2) until the account has that line, so Max always leaves enough to sign in Xaman.
+   */
   function ammSpend(a: Asset): number {
-    return spendableOf(a) ?? 0;
+    const spend = spendableOf(a) ?? 0;
+    if (!isNative(a, ledger)) return spend;
+    return ammDepositNativeMax(spend, ammHasLpLine(), account?.reserveInc ?? 0);
   }
 
   /** Deposit maximum for the current asset mode, per side. */
@@ -1353,10 +1366,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (!amm) return { a: 0, b: 0 };
     if (ammAssets === 'both') {
       const m = dualDepositMax(ammSpend(base), ammSpend(quote), amm.reserveA, amm.reserveB);
-      return { a: floorAmount(m.a, isNative(base, ledger)), b: floorAmount(m.b, isNative(quote, ledger)) };
+      return { a: floorForInput(floorAmount(m.a, isNative(base, ledger))), b: floorForInput(floorAmount(m.b, isNative(quote, ledger))) };
     }
-    if (ammAssets === 'base') return { a: floorAmount(ammSpend(base), isNative(base, ledger)), b: 0 };
-    return { a: 0, b: floorAmount(ammSpend(quote), isNative(quote, ledger)) };
+    if (ammAssets === 'base') return { a: floorForInput(floorAmount(ammSpend(base), isNative(base, ledger))), b: 0 };
+    return { a: 0, b: floorForInput(floorAmount(ammSpend(quote), isNative(quote, ledger))) };
   }
 
   function ammAssetCard(side: 'a' | 'b', asset: Asset, active: boolean): string {
@@ -1484,8 +1497,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const put = (el: HTMLInputElement | null, v: number): void => {
       if (el && !el.disabled) el.value = v > 0 ? formatAmountInput(v, 8) : '';
     };
-    if (ammAssets !== 'quote') put(aEl, floorAmount(max.a * f, isNative(base, ledger)));
-    if (ammAssets !== 'base') put(bEl, floorAmount(max.b * f, isNative(quote, ledger)));
+    if (ammAssets !== 'quote') put(aEl, floorForInput(floorAmount(max.a * f, isNative(base, ledger))));
+    if (ammAssets !== 'base') put(bEl, floorForInput(floorAmount(max.b * f, isNative(quote, ledger))));
   }
 
   function applyAmmWithdrawPct(form: HTMLFormElement, pct: number): void {
@@ -3721,8 +3734,9 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         if (ammAssets === 'quote' && aEl) aEl.value = '';
         if (ammAssets === 'base' && bEl) bEl.value = '';
         if (ammAssets === 'both' && amm && aEl && bEl) {
-          if (num(aEl) > 0) bEl.value = formatAmountInput(pairedAmount(num(aEl), amm.reserveA, amm.reserveB), 8);
-          else if (num(bEl) > 0) aEl.value = formatAmountInput(pairedAmount(num(bEl), amm.reserveB, amm.reserveA), 8);
+          const kept = ammDepositMax();
+          if (num(aEl) > 0) bEl.value = formatAmountInput(pairedDepositAmount(num(aEl), amm.reserveA, amm.reserveB, kept.b, isNative(quote, ledger)), 8);
+          else if (num(bEl) > 0) aEl.value = formatAmountInput(pairedDepositAmount(num(bEl), amm.reserveB, amm.reserveA, kept.a, isNative(base, ledger)), 8);
         }
         paintAmmLive(f);
       }
@@ -3895,7 +3909,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (ammAssets === 'both') {
         const other = form.querySelector<HTMLInputElement>(`[name="${target.name === 'a' ? 'b' : 'a'}"]`);
         const v = num(target);
-        const ratio = target.name === 'a' ? pairedAmount(v, amm.reserveA, amm.reserveB) : pairedAmount(v, amm.reserveB, amm.reserveA);
+        const kept = ammDepositMax();
+        const ratio = target.name === 'a'
+          ? pairedDepositAmount(v, amm.reserveA, amm.reserveB, kept.b, isNative(quote, ledger))
+          : pairedDepositAmount(v, amm.reserveB, amm.reserveA, kept.a, isNative(base, ledger));
         if (other) other.value = ratio > 0 && Number.isFinite(ratio) ? formatAmountInput(ratio, 8) : '';
       }
       paintAmmLive(form);
