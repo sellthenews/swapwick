@@ -444,6 +444,48 @@ export function closeIndicatorModal(): void {
   modalEls.modal.hidden = true;
 }
 
+/** Active-indicator list at the top of the Indicators window: lets phones remove an indicator without the chart labels. */
+let activeSource: (() => IndicatorInstance[]) | null = null;
+let activeRemove: ((id: string) => void) | null = null;
+
+export function bindIndicatorActiveList(source: () => IndicatorInstance[], remove: (id: string) => void): void {
+  activeSource = source;
+  activeRemove = remove;
+  const root = modalEls?.modal.querySelector<HTMLElement>('#ind-active');
+  if (!root || root.dataset.bound === '1') return;
+  root.dataset.bound = '1';
+  root.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-ind-active-remove]');
+    const id = btn?.dataset.indActiveRemove;
+    if (!id) return;
+    ev.preventDefault();
+    activeRemove?.(id);
+    renderIndicatorActiveList();
+  });
+}
+
+export function renderIndicatorActiveList(): void {
+  const root = modalEls?.modal.querySelector<HTMLElement>('#ind-active');
+  if (!root) return;
+  const items = activeSource?.() ?? [];
+  if (!items.length) {
+    root.hidden = true;
+    root.innerHTML = '';
+    return;
+  }
+  const removeLabel = escapeHtml(t('ind.remove'));
+  root.innerHTML = items
+    .map(
+      (item) =>
+        `<div class="ind-active-row" data-ind-active-id="${escapeHtml(item.id)}" data-kind="${escapeHtml(item.kind)}">` +
+        `<span class="ind-active-name">${escapeHtml(formatIndicatorLabel(item))}</span>` +
+        `<button type="button" class="ind-active-remove btn-danger" data-ind-active-remove="${escapeHtml(item.id)}" title="${removeLabel}" aria-label="${removeLabel}">×</button>` +
+        `</div>`,
+    )
+    .join('');
+  root.hidden = false;
+}
+
 export function openIndicatorModal(onAdd: (kind: IndicatorKind, presetId?: string) => void): void {
   if (!modalEls) return;
   modalAdd = onAdd;
@@ -457,6 +499,7 @@ export function openIndicatorModal(onAdd: (kind: IndicatorKind, presetId?: strin
   indTab = 'all';
   indActive = 0;
   renderIndicatorCatalog(modalEls.catalog, '');
+  renderIndicatorActiveList();
   modalEls.search.focus();
 }
 
@@ -480,6 +523,10 @@ export class IndicatorHud {
     openBtn: HTMLButtonElement,
   ) {
     openBtn.addEventListener('click', () => openIndicatorModal((kind, presetId) => this.add(kind, presetId)));
+    bindIndicatorActiveList(
+      () => this.items,
+      (id) => this.removeById(id),
+    );
     try {
       this.labelsCollapsed = localStorage.getItem('opencharts:indicator-labels') === 'off';
     } catch {
@@ -524,6 +571,7 @@ export class IndicatorHud {
       item.style = { color: STANDARD_COLOR[kind] };
     }
     this.commit([...this.items, item]);
+    renderIndicatorActiveList();
     this.hooks.onAdded?.(item);
   }
 
@@ -563,6 +611,7 @@ export class IndicatorHud {
   setItems(items: IndicatorInstance[]): void {
     this.items = items;
     if (this.openSettingsId && !items.some((i) => i.id === this.openSettingsId)) this.openSettingsId = null;
+    renderIndicatorActiveList();
     if (!this.openSettingsId) this.renderLabels();
   }
 
@@ -589,6 +638,13 @@ export class IndicatorHud {
       return;
     }
     this.renderLabels();
+  }
+
+  removeById(id: string): void {
+    this.openSettingsId = null;
+    this.commit(this.items.filter((i) => i.id !== id));
+    this.renderLabels();
+    renderIndicatorActiveList();
   }
 
   private commit(items: IndicatorInstance[]): void {
@@ -667,9 +723,7 @@ export class IndicatorHud {
     const id = btn.dataset.indId;
     if (!id || !act) return;
     if (act === 'remove') {
-      this.openSettingsId = null;
-      this.commit(this.items.filter((i) => i.id !== id));
-      this.renderLabels();
+      this.removeById(id);
       return;
     }
     if (act === 'toggle') {

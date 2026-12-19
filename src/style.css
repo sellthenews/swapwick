@@ -8541,7 +8541,7 @@ html.xapp[data-xapp-tab="chart"] #dex-panel {
     top: 42px;
   }
 
-  #ind-labels,
+  /* Phones keep the indicator labels on the chart: they carry the only remove (x) buttons. */
   .site-foot,
   .wallet-pnl.is-collapsed,
   #phone-dock {
@@ -9661,3 +9661,59 @@ html.xapp[data-xapp-tab="stars"] #app #sidebar #side-watch {
 .acct-lp-bal { flex: none; max-width: 46%; text-align: right; white-space: nowrap; }
 .acct-lp-share { display: block; font-size: 0.85em; white-space: normal; }
 .acct-lp-go { flex: none; color: #94a3b8; }
+
+
+/* Indicators window in the xApp: above the fixed chart panel (z-index 30), the policy row (56) and the tab bar (60). */
+html.xapp #ind-modal {
+  z-index: 70;
+}
+
+/* Active indicators at the top of the Indicators window, each with a remove button. */
+#ind-active {
+  flex: 0 0 auto;
+  max-height: 32vh;
+  overflow: auto;
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+#ind-active[hidden] {
+  display: none;
+}
+
+#ind-active .ind-active-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 2px 4px 2px 10px;
+}
+
+#ind-active .ind-active-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+#ind-active .ind-active-remove {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+html.xapp #ind-active .ind-active-remove {
+  min-width: 40px;
+  min-height: 40px;
+}
