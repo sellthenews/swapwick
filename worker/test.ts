@@ -1162,3 +1162,68 @@ test('Xahau prices: direct book against XAH, bridge through EVR, no AMM calls, o
   const native = await handleRequest(new Request(`https://opencharts-proxy.workers.dev/dex/xahau/prices?t=XAH:${EVR_ISSUER}`, { headers: { Origin: PAGES } }), runtime, env);
   assert.equal(native.status, 400);
 });
+
+test('/api/quotes validates ids, prices a pair via RPC, and serves subsequent reads from cache', async () => {
+  resetRateLimit();
+  const bad = await handleRequest(new Request('https://swapwick.com/api/quotes'));
+  assert.equal(bad.status, 400);
+
+  const store = new Map<string, Response>();
+  const cache = {
+    async match(key: RequestInfo | URL) {
+      const k = typeof key === 'string' ? key : key instanceof URL ? key.href : key.url;
+      const hit = store.get(k);
+      return hit ? hit.clone() : undefined;
+    },
+    async put(key: RequestInfo | URL, res: Response) {
+      const k = typeof key === 'string' ? key : key instanceof URL ? key.href : key.url;
+      store.set(k, res.clone());
+    },
+  } as unknown as Cache;
+
+  const RLUSD = '524C555344000000000000000000000000000000';
+  const RLUSD_ISSUER = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
+  let rpcCalls = 0;
+  const mockFetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    rpcCalls++;
+    const body = JSON.parse(String(init?.body ?? '{}')) as { method: string; params: [Record<string, unknown>] };
+    if (body.method === 'ledger') {
+      return new Response(JSON.stringify({ result: { ledger: { ledger_index: 100000000 } } }), { headers: { 'content-type': 'application/json' } });
+    }
+    if (body.method === 'book_offers') {
+      const p = body.params[0] as { taker_gets?: { currency?: string }; ledger_index?: number };
+      const isOld = typeof p.ledger_index === 'number';
+      const price = isOld ? 0.5 : 0.6;
+      const isAsk = p.taker_gets?.currency === 'XRP';
+      const offer = isAsk
+        ? { TakerGets: '100000000', TakerPays: { currency: RLUSD, issuer: RLUSD_ISSUER, value: String(100 * (price + 0.005)) } }
+        : { TakerGets: { currency: RLUSD, issuer: RLUSD_ISSUER, value: String(100 * (price - 0.005)) }, TakerPays: '100000000' };
+      return new Response(JSON.stringify({ result: { offers: [offer] } }), { headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ result: {} }), { headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+
+  const id = 'amm:xrpl:rhWTXC2m2gGGA9WozUaoMm6kLAVPb1tcS3';
+  const first = await handleRequest(
+    new Request(`https://swapwick.com/api/quotes?ids=${encodeURIComponent(id)}`),
+    { cache, fetch: mockFetch },
+  );
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('Access-Control-Allow-Origin'), '*');
+  const j1 = (await first.json()) as { quotes: Record<string, { last: number; change24hPct: number }>; ledger: { xrpl: number }; cached: number };
+  assert.equal(j1.cached, 0);
+  assert.equal(j1.ledger.xrpl, 100000000);
+  assert.ok(Math.abs(j1.quotes[id].last - 0.6) < 1e-9);
+  assert.ok(Math.abs(j1.quotes[id].change24hPct - 20) < 1e-6);
+  const callsAfterFirst = rpcCalls;
+
+  const second = await handleRequest(
+    new Request(`https://swapwick.com/api/quotes?ids=${encodeURIComponent(id)}`),
+    { cache, fetch: mockFetch },
+  );
+  assert.equal(second.status, 200);
+  const j2 = (await second.json()) as { cached: number; quotes: Record<string, { last: number }> };
+  assert.equal(j2.cached, 1);
+  assert.ok(Math.abs(j2.quotes[id].last - 0.6) < 1e-9);
+  assert.equal(rpcCalls, callsAfterFirst);
+});

@@ -26,6 +26,7 @@ import {
   stretchTtl,
 } from './market';
 import { XAHAU_NODES, XRPL_NODES } from '../src/config/ledger-nodes';
+import { batchQuotes, parseIds, parseQuoteId, publicRpc, validatedIndex, type Quote, type QuoteLedger, type RpcFn } from '../functions/_lib/quotes';
 import { BudgetExceeded, PRICE_NETWORKS, SUBREQUEST_BUDGET, noteSeen, parsePriceTokens, priceTokens, readSnapshot, runPriceCron, snapshotFresh, tokenKey, type PriceNetwork, type PriceRpc, type PriceToken } from './prices';
 import { applyApiSecurityHeaders, applyPageSecurityHeaders, isFirstPartyHost, isFirstPartyRequest, originAllowed, unwrapSameOriginApi } from './security';
 
@@ -867,6 +868,10 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
     }
   }
 
+  if (url.pathname === '/quotes') {
+    return handleQuotes(url, origin, ctx, runtime);
+  }
+
   if (url.pathname === '/dex/xahau/pairs') {
     try {
       return marketResponse(await cachedXahauPairs(runtime), origin, 600, ctx);
@@ -890,6 +895,110 @@ async function dispatch(request: Request, runtime: WorkerRuntime = {}, env?: Env
   }
 
   return jsonError(404, 'Not found', origin, ctx);
+}
+
+
+const QUOTE_PAIR_TTL_S = 60;
+const QUOTE_LEDGER_TTL_S = 4;
+
+function quoteCacheKey(origin: string, kind: string, id: string): Request {
+  return new Request(`${origin}/api/quotes/__cache/${kind}/${encodeURIComponent(id)}`, { method: 'GET' });
+}
+
+async function handleQuotes(url: URL, origin: string | null, ctx: CorsCtx, runtime: WorkerRuntime): Promise<Response> {
+  const ids = parseIds(url.searchParams.get('ids'));
+  if (!ids.length) return jsonError(400, 'ids required', origin, ctx);
+  const cache = runtime.cache;
+  const quotes: Record<string, Quote> = {};
+  const missing: string[] = [];
+  if (cache) {
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const hit = await cache.match(quoteCacheKey(url.origin, 'pair', id));
+          if (hit) quotes[id] = (await hit.json()) as Quote;
+          else missing.push(id);
+        } catch {
+          missing.push(id);
+        }
+      }),
+    );
+  } else {
+    missing.push(...ids);
+  }
+
+  const base = publicRpc(runtime.fetch ?? fetch);
+  const ledgerIdx: Partial<Record<QuoteLedger, number>> = {};
+  const rpc: RpcFn = async (ledger, method, params) => {
+    if (method === 'ledger' && params.ledger_index === 'validated') {
+      if (cache) {
+        const hit = await cache.match(quoteCacheKey(url.origin, 'ledger', ledger)).catch(() => undefined);
+        if (hit) {
+          const idx = Number(((await hit.json()) as { index?: number }).index);
+          if (Number.isFinite(idx)) {
+            ledgerIdx[ledger] = idx;
+            return { ledger: { ledger_index: idx } };
+          }
+        }
+      }
+      const result = await base(ledger, method, params);
+      const l = (result.ledger ?? result) as { ledger_index?: string | number };
+      const idx = Number(l.ledger_index);
+      if (Number.isFinite(idx)) {
+        ledgerIdx[ledger] = idx;
+        if (cache) {
+          const put = cache.put(
+            quoteCacheKey(url.origin, 'ledger', ledger),
+            new Response(JSON.stringify({ index: idx }), { headers: { 'cache-control': `max-age=${QUOTE_LEDGER_TTL_S}` } }),
+          ).catch(() => undefined);
+          if (runtime.waitUntil) runtime.waitUntil(put);
+          else await put;
+        }
+      }
+      return result;
+    }
+    return base(ledger, method, params);
+  };
+
+  if (missing.length) {
+    const fresh = await batchQuotes(missing, rpc);
+    for (const id of missing) {
+      const q = fresh[id] ?? { last: null, change24hPct: null };
+      quotes[id] = q;
+      if (cache && q.last != null && parseQuoteId(id)) {
+        const put = cache.put(
+          quoteCacheKey(url.origin, 'pair', id),
+          new Response(JSON.stringify(q), { headers: { 'content-type': 'application/json', 'cache-control': `max-age=${QUOTE_PAIR_TTL_S}` } }),
+        ).catch(() => undefined);
+        if (runtime.waitUntil) runtime.waitUntil(put);
+        else await put;
+      }
+    }
+  }
+
+  if (!Object.keys(ledgerIdx).length) {
+    const ledgers = new Set<QuoteLedger>();
+    for (const id of ids) {
+      const s = parseQuoteId(id);
+      if (s) ledgers.add(s.ledger);
+    }
+    await Promise.all(
+      [...ledgers].map(async (l) => {
+        try {
+          ledgerIdx[l] = await validatedIndex(rpc, l);
+        } catch {
+          /* omitted */
+        }
+      }),
+    );
+  }
+
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'public, max-age=15',
+  });
+  applyCors(headers, origin, ctx);
+  return new Response(JSON.stringify({ quotes, ledger: ledgerIdx, cached: ids.length - missing.length }), { status: 200, headers });
 }
 
 function isSupportPath(pathname: string): boolean {
