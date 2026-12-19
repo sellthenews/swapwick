@@ -16,11 +16,37 @@ test('Tokens: the XRP row (XRP/RLUSD pool) is not labelled RWA; verified RWA iss
   assert.match(fn, /if \(pairId\.startsWith\('amm:'\)\) bits\.push\('<span class="mkt-badge">AMM<\/span>'\);/);
 });
 
-test('Trade token pills are buttons that open the pair picker; Swap keeps its select pills', () => {
-  assert.match(panel, /return `<button type="button" class="token-pill" data-pick-pair aria-haspopup="dialog"/);
-  assert.doesNotMatch(panel, /return `<span class="token-pill">\$\{tokenIcon/);
+test('Trade token pills are native select labels like Swap; Swap keeps its select pills', () => {
+  assert.doesNotMatch(panel, /class="token-pill" data-pick-pair/);
   assert.match(panel, /return `<label class="token-pill"><span class="swap-pill-icon"/);
   assert.match(panel, /<select name="\$\{selectName\}">\$\{opts\}<\/select><\/label>/);
+  const trade = panel.slice(panel.indexOf('function tradeHtml('), panel.indexOf('function custodyNote('));
+  assert.match(trade, /const choices = swapAssets\(\);/);
+  assert.ok(trade.includes("amountCard(t('dex.youPay'), 'pay', payAsset, balanceOf(payAsset), '', 'trade-pay', choices)"));
+  assert.ok(trade.includes("amountCard(t('dex.youReceive'), 'receive', recvAsset, balanceOf(recvAsset), '', 'trade-receive', choices)"));
+  const swap = panel.slice(panel.indexOf('function swapHtml('), panel.indexOf('/** Swap pills'));
+  assert.ok(swap.includes("'from', list)"));
+  assert.ok(swap.includes("'to', list)"));
+});
+
+test('Trade select: picking a token switches the pair; picking the other side token swaps Buy/Sell', () => {
+  const start = panel.indexOf('function applyTradeTokenPick(');
+  const body = panel.slice(start, panel.indexOf('\n  }\n', start));
+  assert.ok(body.includes("const nextBase = side === 'buy' ? nextRecv : nextPay;"));
+  assert.ok(body.includes("const nextQuote = side === 'buy' ? nextPay : nextRecv;"));
+  assert.match(body, /if \(sameAsset\(nextPay, nextRecv\)\) \{\n\s*side = side === 'buy' \? 'sell' : 'buy';/);
+  assert.ok(body.includes("new CustomEvent('opencharts:open-pair', { detail: tradePairId(nextBase, nextQuote) })"));
+  assert.ok(panel.includes("target.name === 'trade-pay' || target.name === 'trade-receive'"));
+  assert.ok(panel.includes("applyTradeTokenPick(target.name === 'trade-pay' ? 'pay' : 'receive', assetFromKey(target.value));"));
+  // Default XRP/RLUSD keeps its AMM pair id.
+  assert.ok(panel.includes('if (sameAsset(nextBase, defBase) && sameAsset(nextQuote, defQuote)) return def.id;'));
+  assert.ok(panel.includes('return `book:${ledger}:${pairSideId(nextBase)}:${pairSideId(nextQuote)}`;'));
+});
+
+test('Swap/Trade token list: the same currency + issuer is listed once even when codes differ (RLUSD vs hex)', () => {
+  const fn = panel.slice(panel.indexOf('function swapAssets('), panel.indexOf('function pairSideId('));
+  assert.ok(fn.includes('if (!list.some((x) => sameAsset(x, a))) list.push(a);'));
+  assert.ok(panel.includes("return (a.issuer ?? '') === (b.issuer ?? '') && code(a).toUpperCase() === code(b).toUpperCase();"));
 });
 
 test('the pair name in the Trade/Swap header is a button that opens the pair picker', () => {

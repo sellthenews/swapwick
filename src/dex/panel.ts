@@ -967,12 +967,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
 
   function tokenPill(asset: Asset, selectName?: string, choices?: Asset[]): string {
     if (selectName && choices) {
-      const opts = choices.map((a) => `<option value="${escapeHtml(assetKey(a))}"${assetKey(a) === assetKey(asset) ? ' selected' : ''}>${escapeHtml(code(a))}</option>`).join('');
+      const opts = choices.map((a) => `<option value="${escapeHtml(assetKey(a))}"${sameAsset(a, asset) ? ' selected' : ''}>${escapeHtml(code(a))}</option>`).join('');
       return `<label class="token-pill"><span class="swap-pill-icon" data-swap-icon="${selectName}" data-icon-key="${escapeHtml(assetKey(asset))}">${assetIcon(asset)}</span><select name="${selectName}">${opts}</select></label>`;
     }
     // Show the token icon only when a real image exists; otherwise just the symbol, like the Swap picker.
-    // Trade pills look like a dropdown (chevron), so they open the pair picker, like the pair name in the header.
-    return `<button type="button" class="token-pill" data-pick-pair aria-haspopup="dialog" aria-label="${escapeHtml(`${code(asset)} · ${t('toolbar.searchField')}`)}">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}<span class="chev" aria-hidden="true">▾</span></button>`;
+    return `<span class="token-pill">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}</span>`;
   }
 
   function amountCard(label: string, name: string, asset: Asset, balance: number | null, extra = '', selectName?: string, choices?: Asset[]): string {
@@ -1004,14 +1003,16 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       ? `<div class="pay-card"><div class="pay-label">${escapeHtml(t('dex.price'))} (${escapeHtml(code(quote))} / ${escapeHtml(code(base))})</div><div class="pay-row"><input name="price" inputmode="decimal" autocomplete="off" value="${ref != null ? formatAmountInput(ref, 8) : ''}" /></div></div>`
       : slipControlHtml();
     const gate = trustGate([base, quote]);
+    // Same token list as Swap: native <select> pills.
+    const choices = swapAssets();
     return `<form class="trade-form" data-dex-form="trade" novalidate>
       ${gate.html}
       <div class="trade-side"><button type="button" data-side="buy" class="${side === 'buy' ? 'is-on' : ''}">${escapeHtml(t('dex.buy'))} ${escapeHtml(code(base))}</button><button type="button" data-side="sell" class="${side === 'sell' ? 'is-on' : ''}">${escapeHtml(t('dex.sell'))} ${escapeHtml(code(base))}</button></div>
       <div class="trade-mode"><button type="button" data-otype="market" class="${orderType === 'market' ? 'is-on' : ''}">${escapeHtml(t('dex.market'))}</button><button type="button" data-otype="limit" class="${orderType === 'limit' ? 'is-on' : ''}">${escapeHtml(t('dex.limit'))}</button></div>
       <div class="pay-stack">
-        ${amountCard(t('dex.youPay'), 'pay', payAsset, balanceOf(payAsset))}
+        ${amountCard(t('dex.youPay'), 'pay', payAsset, balanceOf(payAsset), '', 'trade-pay', choices)}
         <button type="button" class="flip-btn" data-flip aria-label="${escapeHtml(t('dex.flip'))}">⇅</button>
-        ${amountCard(t('dex.youReceive'), 'receive', recvAsset, balanceOf(recvAsset))}
+        ${amountCard(t('dex.youReceive'), 'receive', recvAsset, balanceOf(recvAsset), '', 'trade-receive', choices)}
         ${priceCard}
       </div>
       <div class="trade-sum" data-trade-sum></div>
@@ -1025,11 +1026,64 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return xappActive() ? '' : `<p class="dex-custody">${escapeHtml(t('dex.footNote'))}</p>`;
   }
 
+  /** Same token: same issuer and the same decoded code (trust lines carry hex codes such as RLUSD, pairs carry "RLUSD"). */
+  function sameAsset(a: Asset, b: Asset): boolean {
+    if (isNative(a, ledger) || isNative(b, ledger)) return isNative(a, ledger) && isNative(b, ledger);
+    return (a.issuer ?? '') === (b.issuer ?? '') && code(a).toUpperCase() === code(b).toUpperCase();
+  }
+
   function swapAssets(): Asset[] {
     const list: Asset[] = [{ currency: NATIVE[ledger] }];
-    for (const a of [base, quote]) if (!isNative(a, ledger)) list.push(a);
-    if (account) for (const l of account.lines) if (l.value > 0 && !list.some((x) => x.issuer === l.issuer && x.currency === l.currency)) list.push({ currency: l.currency, issuer: l.issuer });
+    const add = (a: Asset): void => {
+      if (!list.some((x) => sameAsset(x, a))) list.push(a);
+    };
+    for (const a of [base, quote]) add(a);
+    if (account) for (const l of account.lines) if (l.value > 0) add({ currency: l.currency, issuer: l.issuer });
     return pinNativeFirst(list, (asset) => isNativeCode(asset.currency, asset.issuer, NATIVE[ledger]));
+  }
+
+  function pairSideId(a: Asset): string {
+    if (isNative(a, ledger)) return NATIVE[ledger];
+    const cur = encodeXrplCurrency(a.currency);
+    return a.issuer ? `${cur}.${a.issuer}` : cur;
+  }
+
+  /** Pair id for base/quote chosen in Trade; the ledger default pair keeps its own id (XRP/RLUSD AMM, XAH/USD). */
+  function tradePairId(nextBase: Asset, nextQuote: Asset): string {
+    const def = DEFAULT_PAIRS[ledger];
+    if (def) {
+      const defBase: Asset = { currency: def.base, issuer: def.baseIssuer };
+      const defQuote: Asset = { currency: def.quote, issuer: def.quoteIssuer };
+      if (sameAsset(nextBase, defBase) && sameAsset(nextQuote, defQuote)) return def.id;
+    }
+    return `book:${ledger}:${pairSideId(nextBase)}:${pairSideId(nextQuote)}`;
+  }
+
+  /**
+   * Trade select pills: the picked token replaces the token on that side; the other side stays.
+   * Buy: pay = quote, receive = base. Sell: pay = base, receive = quote.
+   * Picking the token from the other side swaps Buy/Sell (same pair, sides exchanged).
+   */
+  function applyTradeTokenPick(which: 'pay' | 'receive', picked: Asset): void {
+    const payAsset = side === 'buy' ? quote : base;
+    const recvAsset = side === 'buy' ? base : quote;
+    const nextPay = which === 'pay' ? picked : payAsset;
+    const nextRecv = which === 'receive' ? picked : recvAsset;
+    if (sameAsset(nextPay, payAsset) && sameAsset(nextRecv, recvAsset)) {
+      render();
+      return;
+    }
+    if (sameAsset(nextPay, nextRecv)) {
+      side = side === 'buy' ? 'sell' : 'buy';
+      limitEdit = 'amount';
+      invalidatePreview();
+      render();
+      return;
+    }
+    const nextBase = side === 'buy' ? nextRecv : nextPay;
+    const nextQuote = side === 'buy' ? nextPay : nextRecv;
+    invalidatePreview();
+    document.dispatchEvent(new CustomEvent('opencharts:open-pair', { detail: tradePairId(nextBase, nextQuote) }));
   }
 
   function assetKey(a: Asset): string {
@@ -3880,6 +3934,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const form = ack.closest<HTMLFormElement>('[data-dex-form="swap"]');
       if (form) paintSwapQuote(form);
       invalidatePreview();
+      return;
+    }
+    const tradeForm = target.closest<HTMLFormElement>('[data-dex-form="trade"]');
+    if (tradeForm && target instanceof HTMLSelectElement && (target.name === 'trade-pay' || target.name === 'trade-receive')) {
+      applyTradeTokenPick(target.name === 'trade-pay' ? 'pay' : 'receive', assetFromKey(target.value));
       return;
     }
     const swap = target.closest<HTMLFormElement>('[data-dex-form="swap"]');
