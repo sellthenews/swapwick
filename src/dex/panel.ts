@@ -2506,6 +2506,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (!samePair && el.form?.dataset.dexForm === 'trade' && (el.name === 'pay' || el.name === 'receive' || el.name === 'price')) return;
       // A new book replaces the price it painted. A price the user typed stays.
       if (samePair && el.name === 'price' && el.form?.dataset.dexForm === 'trade' && !priceTouched) return;
+      // Trade token selects follow the pair and Buy/Sell side, not the previous DOM value (restoring it undid a side swap).
+      if (el.form?.dataset.dexForm === 'trade' && (el.name === 'trade-pay' || el.name === 'trade-receive')) return;
       const v = kept.get(`${el.form?.dataset.dexForm}:${el.name}`);
       if (v !== undefined && v !== '') el.value = v;
     });

@@ -86,3 +86,14 @@ test('book refresh does not rebuild the Trade/Swap form after blur, while a fing
   assert.match(panel, /window\.addEventListener\('pointerup', endFormPointer, true\);/);
   assert.match(panel, /window\.addEventListener\('pointercancel', endFormPointer, true\);/);
 });
+
+test('Trade token selects are not restored from the previous DOM after a re-render (Buy/Sell swap keeps the right tokens)', () => {
+  const start = panel.indexOf('function render(): void {');
+  const body = panel.slice(start, panel.indexOf('body.innerHTML = html;', start) + 1500);
+  const skip = body.indexOf("el.form?.dataset.dexForm === 'trade' && (el.name === 'trade-pay' || el.name === 'trade-receive')) return;");
+  const restore = body.indexOf('const v = kept.get(');
+  assert.ok(skip > 0, 'trade selects skipped');
+  assert.ok(restore > skip, 'skip runs before the kept value is restored');
+  // Swap selects still keep the user's choice across refreshes.
+  assert.ok(!body.includes("el.name === 'from'"));
+});
