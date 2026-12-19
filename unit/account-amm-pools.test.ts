@@ -61,7 +61,7 @@ test('accountAmmLpLines: returns ALL LP positions, not just the first or the ope
 test('panel: Activity → AMM pools no longer picks one LP line by the open pair', () => {
   const src = readFileSync(new URL('../src/dex/panel.ts', import.meta.url), 'utf8');
   assert.ok(!src.includes("account.lines.find((l) => l.currency.length > 12)"));
-  assert.ok(src.includes('section = accountPoolsHtml();'));
+  assert.ok(src.includes('section = accountPoolsHtml();') || src.includes('section = xahauDefiPools + accountPoolsHtml();'));
   assert.ok(src.includes("ledgerRpc<Record<string, unknown>>(net, 'amm_info', { amm_account: job.account"));
 });
 

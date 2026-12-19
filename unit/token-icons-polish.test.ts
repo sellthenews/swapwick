@@ -41,6 +41,7 @@ const {
   parseIconToken,
   resolveAssetIconUrl,
   resolveTokenIcon,
+  xahauBadgeIcon,
 } = await import('../src/asset-icon');
 const { loadXahauPairs } = await import('../src/dex/xahau-pairs');
 const { historyTokens } = await import('../src/dex/account');
@@ -136,7 +137,7 @@ test('Xahau token icons come from the proxy token list, invalid ones are skipped
   await loadXahauPairs();
   assert.equal(await resolveTokenIcon({ ledger: 'xahau', currency: 'XPN', issuer: FLR }), 'https://cdn.example.org/xpn.png');
   assert.equal(await resolveAssetIconUrl('dex', `book:xahau:XPN.${FLR}:XAH`, 'XPN'), 'https://cdn.example.org/xpn.png');
-  assert.equal(await resolveTokenIcon({ ledger: 'xahau', currency: 'BAD', issuer: SGB }), null);
+  assert.equal(await resolveTokenIcon({ ledger: 'xahau', currency: 'BAD', issuer: SGB }), xahauBadgeIcon('BAD', SGB));
   assert.equal(await resolveTokenIcon({ ledger: 'xahau', currency: 'XAH', issuer: RLUSD }), NATIVE_LOGOS.XAH);
 });
 

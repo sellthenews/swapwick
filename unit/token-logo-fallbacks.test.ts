@@ -97,14 +97,14 @@ test('Gravatar URL from the on-chain EmailHash asks for 404 when missing', async
 });
 
 test('icon cache key is v3 so old v2 misses are re-evaluated', async () => {
-  assert.equal(ICON_CACHE_KEY, 'opencharts:asset-icons:v3');
+  assert.equal(ICON_CACHE_KEY, 'opencharts:asset-icons:v6');
   const src = readFileSync(new URL('../src/asset-icon.ts', import.meta.url), 'utf8');
   assert.equal(src.includes("'opencharts:asset-icons:v2'"), false);
   const pair = `gt:xrpl:50484E4958000000000000000000000000000000.${PHNIX}_XRP`;
   mem.set('opencharts:asset-icons:v2', JSON.stringify({ [`dex:${pair}`]: { url: null, at: Date.now() } }));
   const url = await resolveAssetIconUrl('dex', pair, 'PHNIX');
   assert.equal(url, 'https://preview.example.com/icons/tokens/PHNIX.png');
-  assert.ok(mem.has('opencharts:asset-icons:v3'));
+  assert.ok(mem.has('opencharts:asset-icons:v6'));
   assert.match(assetIconHtml('dex', pair, 'PHNIX'), /icons\/tokens\/PHNIX\.png/);
 });
 

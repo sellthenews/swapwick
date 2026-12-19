@@ -9745,3 +9745,149 @@ html.xapp #ind-active .ind-active-remove {
     flex: 0 0 auto;
   }
 }
+
+/* Xahau Staking & Pools */
+.xdefi-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; }
+.xdefi-wrap .amm-mode-tabs.xdefi-tabs { border-radius: 14px; }
+.xdefi-wrap .amm-mode-tabs button { min-height: 40px; border-radius: 10px; }
+.xdefi-wrap .amm-mode-tabs.xdefi-mode-tabs { border-radius: 12px; }
+.xdefi-wrap .amm-mode-tabs.xdefi-mode-tabs button { min-height: 34px; border-radius: 9px; font-size: 13px; }
+.xdefi-card.amm-pool-card { display: flex; flex-direction: column; gap: 10px; border-radius: 16px; min-width: 0; }
+.xdefi-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.xdefi-head-main { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.xdefi-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; font-weight: 700; color: var(--text); min-width: 0; }
+.xdefi-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.xdefi-badge.is-native { background: rgba(20, 184, 166, 0.16); color: #14b8a6; border: 1px solid rgba(20, 184, 166, 0.35); }
+.xdefi-badge.is-hook { background: rgba(245, 158, 11, 0.14); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.35); }
+.xdefi-apy-badge { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; padding: 6px 10px; border-radius: 12px; background: rgba(20, 184, 166, 0.12); border: 1px solid rgba(20, 184, 166, 0.4); text-align: right; }
+.xdefi-apy-badge strong { font-size: 18px; line-height: 1.1; font-weight: 800; color: #14b8a6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xdefi-apy-badge span { font-size: 10.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.xdefi-apy-badge.is-muted { background: var(--bg); border-color: var(--border); }
+.xdefi-apy-badge.is-muted strong { color: var(--text); }
+.xdefi-split { display: flex; flex-wrap: wrap; gap: 6px; }
+.xdefi-split span { flex: 1 1 140px; display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.xdefi-split b { color: #14b8a6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xdefi-sub { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.xdefi-kv { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; margin: 0; font-size: 12.5px; }
+.xdefi-kv dt { color: var(--muted); }
+.xdefi-kv dd { margin: 0; text-align: right; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.xdefi-status.is-ready { color: #14b8a6; font-weight: 700; }
+.xdefi-status.is-active { color: var(--text); font-weight: 600; }
+.xdefi-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.xdefi-amount.pay-card { padding: 10px 12px; border-radius: 16px; }
+.xdefi-amount .pay-row input { font-size: 24px; font-variant-numeric: tabular-nums; }
+.xdefi-amount .token-pill { display: inline-flex; align-items: center; gap: 6px; }
+.xdefi-amount .amm-quick { min-height: 32px; min-width: 40px; padding: 0 10px; font-size: 12px; }
+.xdefi-amount .pay-bal { font-variant-numeric: tabular-nums; }
+.xdefi-yield { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 12px; background: rgba(20, 184, 166, 0.07); border: 1px solid rgba(20, 184, 166, 0.25); }
+.xdefi-yield-title { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.xdefi-yield-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.xdefi-yield-row strong { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.xdefi-yield-base { font-size: 11.5px; }
+.xdefi-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.xdefi-go { margin-top: 0; min-height: 44px; border-radius: 14px; font-size: 15px; }
+.xdefi-btn-secondary, .xdefi-btn-ghost { flex: 1 1 auto; min-height: 40px; padding: 0 12px; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.xdefi-btn-secondary { border: 1px solid var(--border); background: var(--btn); color: var(--text); }
+.xdefi-btn-ghost { flex: 0 0 auto; border: 1px solid var(--border); background: transparent; color: var(--muted); }
+.xdefi-form button[type="submit"]:disabled, .xdefi-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+.xdefi-pool-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.xdefi-pool-grid.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.xdefi-pool-pill { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.xdefi-pool-pill strong { font-size: 12px; }
+.xdefi-pool-pill span { font-size: 11px; color: var(--muted); font-weight: 700; }
+.xdefi-pool-pill small { font-size: 10.5px; color: #14b8a6; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xdefi-pool-pill.is-on { border-color: #14b8a6; background: rgba(20, 184, 166, 0.1); }
+.xdefi-pill-icons { display: inline-flex; align-items: center; }
+.xdefi-pill-icons > * + * { margin-left: -6px; }
+.xdefi-note-inline { margin-top: 8px; scroll-margin: 80px; }
+.xdefi-note { padding: 8px 10px; border-radius: 9px; font-size: 12.5px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }
+.xdefi-err { padding: 8px 10px; border-radius: 9px; font-size: 12.5px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); color: var(--down, #ef4444); }
+.xdefi-ext-note { margin: 2px 2px 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+html.xapp[data-xapp-style="light"] .xdefi-apy-badge strong, html.xapp[data-xapp-style="light"] .xdefi-split b,
+html.xapp[data-xapp-style="light"] .xdefi-pool-pill small, html.xapp[data-xapp-style="light"] .xdefi-badge.is-native,
+html.xapp[data-xapp-style="light"] .xdefi-status.is-ready,
+html[data-theme="light"] .xdefi-apy-badge strong, html[data-theme="light"] .xdefi-split b { color: #0f766e; }
+html.xapp[data-xapp-style="light"] .xdefi-amount .pay-row input { color: var(--text); }
+@media (max-width: 430px) {
+  .xdefi-card.amm-pool-card { padding: 10px; gap: 8px; }
+  .xdefi-apy-badge { padding: 5px 8px; }
+  .xdefi-apy-badge strong { font-size: 16px; }
+  .xdefi-amount .pay-row input { font-size: 22px; }
+  .xdefi-pool-pill { padding: 7px 6px; }
+  .xdefi-split span { flex-basis: 100%; }
+}
+
+.xdefi-route-wrap { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 4px; }
+.xdefi-route-tabs { border-radius: 14px; }
+.xdefi-route-tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 46px; padding: 5px 8px; border-radius: 10px; line-height: 1.2; }
+.xdefi-route-name { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; }
+.xdefi-route-val { font-size: 11px; font-weight: 600; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.xdefi-route-best { display: inline-block; font-style: normal; font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 999px; background: rgba(20, 184, 166, 0.22); color: #14b8a6; }
+.xdefi-route-tabs button.is-on .xdefi-route-best { background: rgba(4, 19, 17, 0.18); color: #041311; }
+.xdefi-acct-card { margin: 10px 0; }
+.xdefi-acct-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.xdefi-acct-open { border: 1px solid var(--border); background: var(--btn); color: var(--text); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.xdefi-acct-open:hover { border-color: #14b8a6; }
+.xdefi-acct-list { display: flex; flex-direction: column; gap: 6px; }
+.xdefi-acct-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.xdefi-acct-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.xdefi-acct-main strong { font-size: 12.5px; color: var(--text); }
+.xdefi-acct-main span { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.xdefi-acct-val { font-size: 12.5px; font-weight: 700; color: #14b8a6; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xdefi-acct-total { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
+.xdefi-acct-total strong { color: var(--text); font-variant-numeric: tabular-nums; }
+html.xapp[data-xapp-style="light"] .xdefi-acct-val, html[data-theme="light"] .xdefi-acct-val,
+html.xapp[data-xapp-style="light"] .xdefi-route-best, html[data-theme="light"] .xdefi-route-best { color: #0f766e; }
+.xdefi-usd { color: var(--muted); font-weight: 600; font-size: 0.92em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xdefi-oracle-foot { margin: 2px 2px 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.xdefi-oracle-foot.is-stale { color: #d97706; }
+.xdefi-oracle-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 7px 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.xdefi-oracle-row strong { color: var(--text); font-weight: 700; }
+.xdefi-oracle-row small { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+.xdefi-oracle-dev.is-warn { color: #d97706; }
+.xdefi-oracle-row.is-warn { border-color: rgba(217, 119, 6, 0.5); background: rgba(245, 158, 11, 0.08); }
+@media (max-width: 430px) { .xdefi-oracle-row small { margin-left: 0; flex-basis: 100%; } }
+
+/* Chart | Book switch above the chart (desktop, mobile browser and Xaman xApp; XRPL and Xahau). */
+.chart-view-switch { flex: 0 0 auto; align-self: flex-start; display: inline-flex; gap: 3px; margin: 4px 8px 4px; padding: 3px; border-radius: 12px; background: #0b0f17; border: 1px solid #1f2937; }
+.chart-view-switch button { min-height: 30px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: #cbd5e1; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.chart-view-switch button.is-on { background: #14b8a6; color: #041311; }
+html.chart-book-on .chart-column > #charts { display: none !important; }
+.chart-book-pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.chart-book-pane[hidden] { display: none !important; }
+.chart-book-pane .book-card { max-width: 720px; width: 100%; margin: 0 auto; }
+.chart-book-pane .dex-depth { max-width: 720px; width: 100%; height: 220px; margin: 0 auto; }
+.chart-book-pane .dex-lvl[data-price] { cursor: pointer; }
+html.xapp[data-xapp-style] .chart-view-switch { background: var(--panel); border-color: var(--border); }
+html.xapp[data-xapp-style] .chart-view-switch button { color: var(--muted); }
+html.xapp[data-xapp-style] .chart-view-switch button.is-on { background: #14b8a6; color: #041311; }
+html.xapp[data-xapp-style="light"] .chart-view-switch { background: #eef1f7; }
+@media (max-width: 900px) {
+  .chart-view-switch { margin: 3px 6px; }
+  .chart-view-switch button { min-height: 28px; padding: 0 12px; }
+  .chart-book-pane .dex-depth { height: 160px; }
+}
+.chart-book-pane .dex-depth { display: block; }
+
+/* Xahau DeFi: readable 16 px body copy and pre-sign confirmation (compact stats, badges and headers keep their size). */
+.xdefi-sub { font-size: 16px; line-height: 1.45; }
+.xdefi-ext-note { font-size: 16px; line-height: 1.45; }
+.xdefi-kv { font-size: 16px; line-height: 1.45; }
+.xdefi-note, .xdefi-err { font-size: 16px; line-height: 1.45; }
+.xdefi-yield-row { font-size: 15px; }
+.xdefi-amount .pay-bal, .xdefi-amount .pay-label { font-size: 16px; }
+.xdefi-confirm { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; padding: 12px; border-radius: 14px; background: rgba(20, 184, 166, 0.08); border: 1px solid rgba(20, 184, 166, 0.45); scroll-margin: 80px; min-width: 0; }
+.xdefi-confirm-text { margin: 0; font-size: 16px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.xdefi-confirm-actions { display: flex; align-items: center; gap: 8px; }
+.xdefi-confirm-sign { flex: 1 1 auto; width: auto; margin-top: 0; min-height: 44px; border-radius: 12px; font-size: 16px; }
+.xdefi-confirm-cancel { flex: 0 0 auto; min-height: 44px; font-size: 15px; }
+.xdefi-confirm-sign:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Chart | Book switch on phones and in the Xaman xApp: 40 px tall touch area via a transparent ::before.
+   The visible pill, padding and font-size stay the same. */
+@media (max-width: 900px) {
+  .chart-view-switch button { position: relative; }
+  .chart-view-switch button::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 40px; transform: translateY(-50%); }
+}
+html.xapp .chart-view-switch button { position: relative; }
+html.xapp .chart-view-switch button::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 40px; transform: translateY(-50%); }

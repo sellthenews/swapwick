@@ -286,10 +286,26 @@ export const CURATED_XRPL_PAIRS: DexPairRef[] = [
   }),
 ];
 
+/**
+ * Xahau Protocol X tokens used by the AMM, staking and lending views.
+ * Issuers match src/dex/xahau-defi.ts and the bundled icons in src/asset-icon.ts.
+ */
+export const XAHAU_PROTOCOL_X_TOKENS: ReadonlyArray<{ code: string; issuer: string }> = [
+  { code: 'EVR', issuer: 'rEvernodee8dJLaFsujS6q1EiXvZYmHXr8' },
+  { code: 'XXX', issuer: 'rxxxx9gmp1DSJ8bE4Gya48VtRdPPz7mHF' },
+  { code: 'RVN', issuer: 'rodinGM9xiKq7rDDnLPyieREkqGJ6zKyb' },
+  { code: 'ELP', issuer: 'rAMMznwkgL1BB6o4eYWufMAdy6t1LPgnf' },
+  { code: 'XLP', issuer: 'rLPXFdgvriFHXt7WYybqJSu49Ff5DRzq1u' },
+  { code: 'RLP', issuer: 'rRLPRi86xXjq8QmuvcpUfN6dg3etmCNHT' },
+  { code: 'LXH', issuer: 'rLoAxwmnrSnTtH58TJYi12coKUWePcENLU' },
+  { code: 'LEV', issuer: 'rLoANdfWMtXnv2xYKsTDDkrEDyH71bMUfw' },
+];
+
 export const CURATED_XAHAU_PAIRS: DexPairRef[] = [
   XAHAU_DEFAULT_PAIR,
   bookPair('xahau', 'XAH', 'EVR', EVR_ISSUER),
   bookPair('xahau', 'XAH', 'CLV', CLV_ISSUER),
+  ...XAHAU_PROTOCOL_X_TOKENS.filter((t) => ['XXX', 'RVN'].includes(t.code)).map((t) => bookPair('xahau', 'XAH', t.code, t.issuer)),
 ];
 
 export const DEFAULT_PAIRS: Record<string, DexPairRef> = {

@@ -424,6 +424,11 @@
         <nav id="tool-rail" aria-label="Drawing tools"></nav>
         <div id="rail-flyout" hidden role="menu" aria-label="Tool menu"></div>
         <div class="chart-column">
+      <div class="chart-view-switch" id="chart-view-switch" role="tablist" aria-label="Chart / Book">
+        <button type="button" role="tab" data-chart-view="chart" class="is-on" aria-selected="true" data-i18n="nav.chart">Wykres</button>
+        <button type="button" role="tab" data-chart-view="book" aria-selected="false" data-i18n="dex.tabBook">Arkusz</button>
+      </div>
+      <div id="chart-book-pane" class="chart-book-pane" hidden></div>
       <button type="button" id="xapp-chart-search" class="pair-search xapp-chart-search">
         <svg class="pair-search-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M16 16.5 20 20.5"/></svg>
         <span data-i18n="xapp.searchToken">Search token</span>

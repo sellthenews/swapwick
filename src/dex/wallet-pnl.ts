@@ -11,8 +11,9 @@ import { ledgerRpc } from '../sources/ledger-rpc';
 import { isWideBook, markFromTouch } from '../sources/book-mark';
 import { amountValue, getDexNetwork, loadDexNetworkId, rippleToUnix, type LedgerAmount } from '../sources/dex-networks';
 import { CLASSIC_ADDRESS_RE, decodeXrplCurrency, encodeXrplCurrency } from '../sources/ledger-tokens';
+import { XAHAU_NODES } from '../config/ledger-nodes';
 import { createXrplRpc, iterateAccountTx, type XrplRpc } from './xrpl-nodes';
-import { defaultTxCache, mergeHistory, planHistoryFetch, PNL_CACHE_VERSION, type HistoryCache, type TxCacheStore } from './tx-cache';
+import { defaultTxCache, ledgerTxCache, mergeHistory, planHistoryFetch, PNL_CACHE_VERSION, type HistoryCache, type PnlLedger, type TxCacheStore } from './tx-cache';
 
 /** Public maker resting on the XRP/RLUSD book. Confirmed on the XRPScan API (active AccountRoot, OfferCreate history). Not a personal wallet. */
 export const DEMO_WHALE_WALLET = 'rHW8GSv6qxsdu1cBqnzErLefVfbvSSSB5J';
@@ -876,6 +877,8 @@ export interface ComputePnlInput {
 export interface PnlStreamOptions {
   cache?: TxCacheStore<ParsedWalletTx>;
   rpc?: XrplRpc;
+  /** Ledger whose history is read. Default XRPL. Xahau uses Xahau nodes and its own cache rows. */
+  network?: PnlLedger;
   signal?: AbortSignal;
   marks?: Record<string, number>;
   /** Same shape the existing panel already builds. */
@@ -1977,9 +1980,10 @@ export async function streamPnl(
   opts: PnlStreamOptions = {},
 ): Promise<void> {
   if (!(await isClassicAddress(address))) throw new Error('Enter a classic r-address with a valid checksum.');
-  const cache = opts.cache ?? defaultTxCache<ParsedWalletTx>();
+  const network: PnlLedger = opts.network === 'xahau' ? 'xahau' : 'xrpl';
+  const cache = ledgerTxCache(opts.cache ?? defaultTxCache<ParsedWalletTx>(), network);
   const ownedRpc = !opts.rpc;
-  const rpc = opts.rpc ?? createXrplRpc();
+  const rpc = opts.rpc ?? (network === 'xahau' ? createXrplRpc({ nodes: XAHAU_NODES.map((node) => node.url) }) : createXrplRpc());
   const discover = opts.discover !== false;
   let entry = await cache.get(address);
   if (entry && entry.version !== PNL_CACHE_VERSION) entry = null;
@@ -2078,6 +2082,7 @@ export function subscribe(
         currentLedger: opts.currentLedger,
         nearLedgers: opts.nearLedgers,
         discover: opts.discover,
+        network: opts.network,
       });
       return {
         unsubscribe() {

@@ -4,14 +4,13 @@
 import { onLangChange, t } from '../i18n';
 
 import { clampParams, clampStyle, createInstance, loadIndicatorFavorites, toggleIndicatorFavorite } from './settings';
+import { CATALOG_BY_KIND, INDICATOR_PRESETS, STANDARD_COLOR, formatIndicatorLabel, indicatorPane } from './types';
 import {
-  CATALOG_BY_KIND,
-  INDICATOR_CATALOG,
-  INDICATOR_PRESETS,
-  STANDARD_COLOR,
-  formatIndicatorLabel,
-  indicatorPane,
-} from './types';
+  indicatorCatalogEntries,
+  indicatorEntryMatches,
+  indicatorSearchRank,
+} from './search';
+import type { IndicatorBrowseId, IndicatorSearchEntry } from './search';
 import type { IndicatorInstance, IndicatorKind, IndicatorParams, IndicatorStyle } from './types';
 import type { PaneMap } from './host';
 
@@ -100,35 +99,12 @@ function optionLabel(label: string, value: string): string {
   return label;
 }
 
-type BrowseId = 'trend' | 'momentum' | 'volatility' | 'volume' | 'bands' | 'swapwick';
+type BrowseId = IndicatorBrowseId;
 type IndTab = 'all' | 'favorites' | BrowseId;
 
-interface IndEntry {
-  kind: IndicatorKind;
-  presetId?: string;
-  short: string;
-  name: string;
-  browse: BrowseId;
-  terms: string[];
-}
+type IndEntry = IndicatorSearchEntry;
 
 const BROWSE_ORDER: BrowseId[] = ['trend', 'momentum', 'volatility', 'volume', 'bands', 'swapwick'];
-const BAND_KINDS = new Set<IndicatorKind>(['bb', 'keltner', 'donchian']);
-const EXTRA_TERMS: Partial<Record<IndicatorKind, string[]>> = {
-  sma: ['simple moving average', 'moving average'],
-  ema: ['exponential moving average'],
-  wma: ['weighted moving average'],
-  rsi: ['relative strength', 'relative strength index'],
-  macd: ['moving average convergence', 'moving average convergence divergence'],
-  atr: ['average true range'],
-  adx: ['average directional', 'directional movement'],
-  bb: ['bollinger bands'],
-  cci: ['commodity channel', 'commodity channel index'],
-  obv: ['on balance volume', 'on-balance volume'],
-  mfi: ['money flow index'],
-  stoch: ['stochastic oscillator'],
-  sar: ['parabolic sar', 'stop and reverse'],
-};
 
 let indTab: IndTab = 'all';
 let indActive = 0;
@@ -146,11 +122,6 @@ function highlight(text: string, query: string): string {
   return `${escapeHtml(text.slice(0, at))}<mark>${escapeHtml(text.slice(at, at + needle.length))}</mark>${escapeHtml(text.slice(at + needle.length))}`;
 }
 
-function browseOf(kind: IndicatorKind): BrowseId {
-  if (BAND_KINDS.has(kind)) return 'bands';
-  return CATALOG_BY_KIND[kind].group;
-}
-
 function sectionLabel(id: BrowseId | 'favorites'): string {
   if (id === 'favorites') return t('ind.favorites');
   if (id === 'volatility' || id === 'volume') return t(`ind.group.${id}`);
@@ -158,50 +129,19 @@ function sectionLabel(id: BrowseId | 'favorites'): string {
 }
 
 function catalogEntries(): IndEntry[] {
-  const base = INDICATOR_CATALOG.map((meta) => ({
-    kind: meta.kind,
-    short: meta.short,
-    name: meta.name,
-    browse: browseOf(meta.kind),
-    terms: [meta.name, meta.short, meta.kind, ...meta.aliases, ...(EXTRA_TERMS[meta.kind] ?? [])],
-  }));
-  const presets = INDICATOR_PRESETS.map((preset) => ({
-    kind: preset.kind,
-    presetId: preset.id,
-    short: preset.short,
-    name: preset.name,
-    browse: browseOf(preset.kind),
-    terms: [preset.name, preset.short, preset.id, preset.kind, ...(preset.aliases ?? []), ...(EXTRA_TERMS[preset.kind] ?? [])],
-  }));
-  return [...base, ...presets];
+  return indicatorCatalogEntries();
 }
 
 function matchesEntry(entry: IndEntry, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  return entry.terms.some((term) => {
-    const value = term.toLowerCase();
-    if (value === q) return true;
-    if (q.length <= 2) return value.split(/[^a-z0-9%+]+/).includes(q);
-    return value.includes(q);
-  });
+  return indicatorEntryMatches(entry, query);
 }
 
 function byName(a: IndEntry, b: IndEntry): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.short.localeCompare(b.short);
 }
 
-function searchRank(entry: IndEntry, query: string): number {
-  const q = query.trim().toLowerCase();
-  const short = entry.short.toLowerCase();
-  const name = entry.name.toLowerCase();
-  if (short === q || name === q) return entry.presetId ? 1 : 0;
-  if (short.startsWith(q) || name.startsWith(q)) return entry.presetId ? 3 : 2;
-  return entry.presetId ? 5 : 4;
-}
-
 function bySearch(query: string): (a: IndEntry, b: IndEntry) => number {
-  return (a, b) => searchRank(a, query) - searchRank(b, query) || byName(a, b);
+  return (a, b) => indicatorSearchRank(a, query) - indicatorSearchRank(b, query) || byName(a, b);
 }
 
 function rowHtml(entry: IndEntry, index: number, query: string, favs: Set<string>): string {
@@ -230,8 +170,9 @@ export function renderIndicatorCatalog(catalogEl: HTMLElement, query: string, fa
   const favs = new Set(favorites ?? loadIndicatorFavorites());
   const q = query.trim();
   const all = catalogEntries().filter((entry) => matchesEntry(entry, q));
+  // A typed query searches every category (and favorites), so a category picked earlier never hides the match.
   const inTab = (entry: IndEntry): boolean => {
-    if (indTab === 'all') return true;
+    if (q || indTab === 'all') return true;
     if (indTab === 'favorites') return !entry.presetId && favs.has(entry.kind);
     return entry.browse === indTab;
   };
@@ -273,7 +214,7 @@ export function renderIndicatorCatalog(catalogEl: HTMLElement, query: string, fa
     catalogEl.innerHTML = `<p class="sym-empty">${escapeHtml(t('ind.noResults'))}</p>`;
     return;
   }
-  const title = indTab === 'all' ? '' : sectionLabel(indTab === 'favorites' ? 'favorites' : indTab);
+  const title = q || indTab === 'all' ? '' : sectionLabel(indTab === 'favorites' ? 'favorites' : indTab);
   const rows = indVisible.map((entry, i) => rowHtml(entry, i, q, favs)).join('');
   catalogEl.innerHTML = title ? `<div class="ind-group"><div class="sym-section"><h3>${escapeHtml(title)}</h3></div>${rows}</div>` : rows;
 }
@@ -371,10 +312,22 @@ export function initIndicatorModal(els: IndicatorModalEls): void {
   bindCategoryScroller(els.modal);
   els.closeBtn.addEventListener('click', closeIndicatorModal);
   els.modal.querySelector('.ind-modal-backdrop')?.addEventListener('click', closeIndicatorModal);
-  els.search.addEventListener('input', () => {
+  // Filter on every edit: `input` covers typing, paste and the mobile keyboard; `compositionend` covers IME
+  // keyboards that commit composed text; `keyup`/`change` are fallbacks for WebViews that skip `input`.
+  let lastQuery: string | null = null;
+  const syncSearch = (): void => {
+    if (!modalEls) return;
+    const value = modalEls.search.value;
+    if (value === lastQuery) return;
+    lastQuery = value;
     indActive = 0;
-    if (modalEls) renderIndicatorCatalog(modalEls.catalog, modalEls.search.value);
-  });
+    renderIndicatorCatalog(modalEls.catalog, value);
+  };
+  els.search.addEventListener('input', syncSearch);
+  els.search.addEventListener('compositionend', syncSearch);
+  els.search.addEventListener('keyup', syncSearch);
+  els.search.addEventListener('change', syncSearch);
+  els.search.addEventListener('search', syncSearch);
   els.search.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowDown') {
       ev.preventDefault();

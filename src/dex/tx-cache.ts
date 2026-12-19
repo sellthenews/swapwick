@@ -82,6 +82,25 @@ export function planHistoryFetch(cache: Pick<HistoryCache<unknown>, 'ledgerMin' 
   };
 }
 
+export type PnlLedger = 'xrpl' | 'xahau';
+
+/**
+ * IndexedDB key for one account on one ledger. The same r-address exists on XRPL
+ * and Xahau, so the key carries the ledger. XRPL keeps the bare address so rows
+ * saved before ledgers were separated stay valid; Xahau always gets its own key.
+ */
+export function txCacheKey(address: string, ledger: PnlLedger = 'xrpl'): string {
+  return ledger === 'xahau' ? 'xahau:' + address : address;
+}
+
+/** View of a cache whose keys are prefixed with the ledger. */
+export function ledgerTxCache<T>(inner: TxCacheStore<T>, ledger: PnlLedger): TxCacheStore<T> {
+  return {
+    get: (address) => inner.get(txCacheKey(address, ledger)),
+    put: (address, entry) => inner.put(txCacheKey(address, ledger), entry),
+  };
+}
+
 export function memoryTxCache<T>(): TxCacheStore<T> {
   const map = new Map<string, HistoryCache<T>>();
   return {

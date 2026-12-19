@@ -116,6 +116,8 @@ export function initWatchWallet(opts: {
   let priceLine: IPriceLine | null = null;
   let lineSeries: ISeriesApi<SeriesType> | null = null;
   let seq = 0;
+  let pnlNet: IconLedger = pnlLedger();
+  const nativeUnit = (): string => (pnlNet === 'xahau' ? 'XAH' : 'XRP');
 
   function paintMarksButton(): void {
     if (!marksBtn) return;
@@ -225,14 +227,14 @@ export function initWatchWallet(opts: {
       const pnl = row.realizedXrp + row.unrealizedXrp;
       const code = /^[0-9A-Fa-f]{40}$/.test(row.currency) ? decodeXrplCurrency(row.currency) : row.currency;
       const id = pnlTokenIconId(pnlLedger(), row.currency, row.issuer);
-      return `<div class="pnl-token"><span class="pnl-token-name">${assetIconHtml('dex', id, code)}<strong>${escapeHtml(code)}</strong></span><strong class="${toneOf(pnl)}">${signed(pnl)} XRP</strong></div>`;
+      return `<div class="pnl-token"><span class="pnl-token-name">${assetIconHtml('dex', id, code)}<strong>${escapeHtml(code)}</strong></span><strong class="${toneOf(pnl)}">${signed(pnl)} ${nativeUnit()}</strong></div>`;
     }).join('');
     kpis.innerHTML = `<section class="pnl-card">
       <p class="pnl-k">${escapeHtml(t('acct.totalPnl'))}</p>
-      <p class="pnl-total ${toneOf(report.totalPnlXrp)}">${signed(report.totalPnlXrp)} XRP</p>
+      <p class="pnl-total ${toneOf(report.totalPnlXrp)}">${signed(report.totalPnlXrp)} ${nativeUnit()}</p>
       <div class="pnl-split">
-        <div><span>${escapeHtml(t('acct.realized'))}</span><strong class="${toneOf(report.realizedXrp)}">${signed(report.realizedXrp)} XRP</strong></div>
-        <div><span>${escapeHtml(t('acct.unrealized'))}</span><strong class="${toneOf(report.unrealizedXrp)}">${signed(report.unrealizedXrp)} XRP</strong></div>
+        <div><span>${escapeHtml(t('acct.realized'))}</span><strong class="${toneOf(report.realizedXrp)}">${signed(report.realizedXrp)} ${nativeUnit()}</strong></div>
+        <div><span>${escapeHtml(t('acct.unrealized'))}</span><strong class="${toneOf(report.unrealizedXrp)}">${signed(report.unrealizedXrp)} ${nativeUnit()}</strong></div>
       </div>
       <p class="pnl-count">${escapeHtml(t('acct.txCount', { n: report.transactions }))}</p>
       <canvas id="pnl-curve" class="pnl-curve" width="320" height="140"></canvas>
@@ -312,6 +314,7 @@ export function initWatchWallet(opts: {
       },
       {
         mode: 'inline',
+        network: pnlNet,
         onError(err) {
           if (ticket !== seq) return;
           inFlightAddr = '';
@@ -335,6 +338,25 @@ export function initWatchWallet(opts: {
       syncChart();
     }
   }
+
+  // Switching XRPL <-> Xahau: drop the other ledger's PnL and recompute on the new ledger.
+  document.addEventListener('opencharts:dex-network', (ev) => {
+    const id = (ev as CustomEvent<string>).detail;
+    if (id !== 'xrpl' && id !== 'xahau') return;
+    if (id === pnlNet) return;
+    pnlNet = id;
+    const addr = inFlightAddr || walletInput.value.trim();
+    seq += 1;
+    subscription?.unsubscribe();
+    subscription = null;
+    inFlightAddr = '';
+    engine = null;
+    fills = [];
+    publishPnl(null);
+    render('');
+    syncChart();
+    if (addr) void load(addr, !walletPanel.hidden);
+  });
 
   walletForm.addEventListener('submit', (ev) => {
     ev.preventDefault();

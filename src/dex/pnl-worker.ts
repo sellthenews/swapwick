@@ -3,12 +3,14 @@
 
 import { streamPnl, type ParsedWalletTx, type PnlStreamOptions } from './wallet-pnl';
 import { defaultTxCache, type TxCacheStore } from './tx-cache';
+import { XAHAU_NODES } from '../config/ledger-nodes';
 import { createXrplRpc, type XrplRpc } from './xrpl-nodes';
 
 export interface PnlWorkerStart extends Pick<PnlStreamOptions, 'marks' | 'prices' | 'balances' | 'samples' | 'currentRlusdPerXrp' | 'currentLedger' | 'nearLedgers' | 'discover'> {
   type: 'start';
   jobId: string;
   address: string;
+  network?: 'xrpl' | 'xahau';
 }
 
 export interface PnlWorkerCancel {
@@ -40,7 +42,8 @@ export async function handlePnlWorkerMessage(data: unknown, ctx: PnlWorkerHost):
   const start = data as PnlWorkerStart;
   const controller = new AbortController();
   jobs.set(start.jobId, controller);
-  const rpc = ctx.rpc ?? createXrplRpc();
+  const network = start.network === 'xahau' ? 'xahau' : 'xrpl';
+  const rpc = ctx.rpc ?? (network === 'xahau' ? createXrplRpc({ nodes: XAHAU_NODES.map((node) => node.url) }) : createXrplRpc());
   const ownedRpc = ctx.rpc == null;
   try {
     await streamPnl(
@@ -51,6 +54,7 @@ export async function handlePnlWorkerMessage(data: unknown, ctx: PnlWorkerHost):
       },
       {
         rpc,
+        network,
         cache: ctx.cache ?? defaultTxCache<ParsedWalletTx>(),
         signal: controller.signal,
         marks: start.marks,

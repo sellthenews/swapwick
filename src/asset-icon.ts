@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Swapwick contributors
 
 import { getStocksProxyUrl } from './config';
-import { xahauTokenInfo } from './dex/xahau-pairs';
+import { loadXahauPairs, xahauTokenInfo } from './dex/xahau-pairs';
 import { xrplListedIcon } from './dex/xrpl-tokens';
 import { lookupDexPair } from './sources/dex';
 import { GECKO_API, currencyCode, getDexNetwork } from './sources/dex-networks';
@@ -10,7 +10,10 @@ import { ledgerRpc } from './sources/ledger-rpc';
 import { decodeXrplCurrency, encodeXrplCurrency } from './sources/ledger-tokens';
 
 // v3: re-evaluates v2 misses with the issuer-icon, Gravatar and well-known logo fallbacks.
-export const ICON_CACHE_KEY = 'opencharts:asset-icons:v3';
+// v4: Xahau tokens gained bundled logos, a quote-side icon in XAH/TOKEN pair rows and a letter badge.
+// v5: Xahau tokens never ask xrplmeta, wait for the Xahau token directory, and holdings / Tokeny rows load right away.
+// v6: wallet Tokeny rows (book:<ledger>:<CODE>.<issuer>_<native>) resolve their token, and the XAH row shows XAH.
+export const ICON_CACHE_KEY = 'opencharts:asset-icons:v6';
 const CACHE_KEY = ICON_CACHE_KEY;
 const CACHE_MAX = 500;
 const HIT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -66,6 +69,37 @@ const WELL_KNOWN_ICONS: Readonly<Record<string, string>> = {
   'MAG.rXmagwMmnFtVet3uL26Q2iwk287SRvVMJ': './icons/tokens/MAG.png',
   'CORE.rcoreNywaoz2ZCQ8Lg2EbSLnGuRBmun6D': './icons/tokens/CORE.png',
 };
+
+/**
+ * Xahau token logos bundled locally (from the One Xahau token registry, checked by eye).
+ * Key: decoded currency + '.' + issuer. Xahau has no xrplmeta icons and few issuer EmailHash values.
+ */
+export const XAHAU_TOKEN_ICONS: Readonly<Record<string, string>> = {
+  'EVR.rEvernodee8dJLaFsujS6q1EiXvZYmHXr8': './icons/tokens/XAHAU-EVR.png',
+  'XXX.rxxxx9gmp1DSJ8bE4Gya48VtRdPPz7mHF': './icons/tokens/XAHAU-XXX.png',
+  'RVN.rodinGM9xiKq7rDDnLPyieREkqGJ6zKyb': './icons/tokens/XAHAU-RVN.png',
+  'ELP.rAMMznwkgL1BB6o4eYWufMAdy6t1LPgnf': './icons/tokens/XAHAU-ELP.png',
+  'XLP.rLPXFdgvriFHXt7WYybqJSu49Ff5DRzq1u': './icons/tokens/XAHAU-XLP.png',
+  'RLP.rRLPRi86xXjq8QmuvcpUfN6dg3etmCNHT': './icons/tokens/XAHAU-RLP.png',
+  'LXH.rLoAxwmnrSnTtH58TJYi12coKUWePcENLU': './icons/tokens/XAHAU-LXH.png',
+  'LEV.rLoANdfWMtXnv2xYKsTDDkrEDyH71bMUfw': './icons/tokens/XAHAU-LEV.png',
+};
+
+function escapeXml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** Round badge with up to 3 ticker letters on a stable colour, used when a Xahau token has no logo anywhere. */
+export function xahauBadgeIcon(currency: string, issuer = ''): string {
+  const ticker = plainTicker(decodeXrplCurrency(currency)) || '?';
+  const text = ticker.slice(0, 3);
+  let hash = 0;
+  for (const ch of ticker + issuer) hash = (hash * 33 + ch.charCodeAt(0)) >>> 0;
+  const hue = hash % 360;
+  const size = text.length >= 3 ? 11 : text.length === 2 ? 13 : 16;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="hsl(' + hue + ' 42% 38%)"/><circle cx="16" cy="16" r="15.5" fill="none" stroke="#fff" stroke-opacity=".22"/><text x="16" y="16.5" fill="#fff" font-family="Inter, system-ui, sans-serif" font-size="' + size + '" font-weight="700" text-anchor="middle" dominant-baseline="central">' + escapeXml(text) + '</text></svg>';
+  return svgDataUri(svg);
+}
 
 /** Bundled logo paths ('./icons/...') become absolute against the page so they pass the URL check and work under any base. */
 export function absoluteIconUrl(url: string): string {
@@ -162,14 +196,42 @@ function iconTokenRef(pairId: string, label: string): IconTokenRef | null {
     const ledger = pair.networkId as IconLedger;
     const ticker = baseTicker(label, pairId);
     if (pair.baseIssuer) return { ledger, currency: decodeXrplCurrency(pair.base), issuer: pair.baseIssuer };
+    // Xahau pairs are listed as XAH/TOKEN: the row icon is the quoted token, not the XAH logo on every row.
+    // Exception: the XAH row itself. A connected wallet labels the XAH/USD pair "XAH", and XAH/USD (search, chart
+    // header, curated list) is the native XAH market, so both show the XAH logo, never the USD icon.
+    if (ledger === 'xahau' && !pair.baseIssuer && pair.quoteIssuer) {
+      const base = plainTicker(decodeXrplCurrency(pair.base));
+      const shown = label.trim().toUpperCase();
+      if (base === 'XAH' && (shown === 'XAH' || isUsdLikeQuote(pair.quote))) return null;
+      return { ledger, currency: decodeXrplCurrency(pair.quote), issuer: pair.quoteIssuer };
+    }
     // Stablecoin pairs shown as XRP/RLUSD keep the token on the quote side.
     if (pair.quoteIssuer && plainTicker(decodeXrplCurrency(pair.quote)) === ticker) {
       return { ledger, currency: decodeXrplCurrency(pair.quote), issuer: pair.quoteIssuer };
     }
     if (pair.kind !== 'amm') return null;
   }
+  const book = XAHAU_BOOK_ID.exec(pairId);
+  if (book && book[1] === 'XAH' && !book[2] && book[4]) {
+    if (pairId.startsWith('book:xahau:') && (label.trim().toUpperCase() === 'XAH' || isUsdLikeQuote(book[3]!))) return null;
+    return { ledger: 'xahau', currency: decodeXrplCurrency(book[3]!), issuer: book[4] };
+  }
+  // Wallet Tokeny rows use `book:<ledger>:<CODE>.<issuer>_<native>` (underscore), which parseDexPairId does not read.
+  // Before the row is remembered (holdings cache paint, reload, stars), read the token straight from the id.
+  const held = HELD_BOOK_ID.exec(pairId);
+  if (held) return { ledger: held[1] as IconLedger, currency: decodeXrplCurrency(held[2]!), issuer: held[3]! };
   return parseIconToken(pairId);
 }
+
+/** Wallet trust-line row id: `book:xahau:EVR.<issuer>_XAH` / `book:xrpl:RLUSD.<issuer>_XRP`. */
+const HELD_BOOK_ID = new RegExp('^book:(xrpl|xahau):([A-Za-z0-9]{1,40})[.](' + ISSUER + ')_[A-Za-z0-9]{1,40}$');
+
+function isUsdLikeQuote(code: string): boolean {
+  const t = plainTicker(decodeXrplCurrency(code));
+  return t === 'USD' || t === 'USDC' || t === 'USDT' || t === 'RLUSD';
+}
+
+const XAHAU_BOOK_ID = new RegExp('^book:xahau:([A-Za-z0-9]{1,40})(?:[.](' + ISSUER + '))?:([A-Za-z0-9]{1,40})[.](' + ISSUER + ')$');
 
 /** Local logo when the icon's base asset is native XRP or XAH (never an issued token that copies the name). */
 export function nativeLogoFor(sourceId: string, pairId: string, label: string): string | null {
@@ -400,18 +462,29 @@ export async function tokenIconCandidates(ref: IconTokenRef): Promise<string[]> 
     if (norm && !out.includes(norm)) out.push(norm);
   };
   const code = decodeXrplCurrency(ref.currency);
+  if (ref.ledger === 'xahau') {
+    const bundled = XAHAU_TOKEN_ICONS[plainTicker(code) + '.' + ref.issuer];
+    if (bundled) add(bundled);
+    // Bridged XRP on Xahau uses the XRP logo.
+    if (plainTicker(code) === 'XRP') add(NATIVE_LOGOS.XRP);
+  }
   add(xrplListedIcon(code, ref.issuer));
   if (ref.ledger === 'xahau') {
+    // The directory (xahauindex icons via the Worker) may not be loaded yet on Activity; wait for it once.
+    // Cached for 15 min and shared, so this is one request per session at most while fresh.
+    await loadXahauPairs().catch(() => []);
     for (const cur of [ref.currency, encodeXrplCurrency(ref.currency)]) add(xahauTokenInfo(cur, ref.issuer)?.icon);
   }
-  // xrplmeta indexes XRPL tokens; also covers listed rows whose icon was not stored.
-  if (ref.ledger !== 'xahau' || !out.length) {
+  // xrplmeta indexes XRPL tokens only; it answers HTTP 400 for Xahau issuers, so Xahau tokens never ask it.
+  if (ref.ledger !== 'xahau') {
     for (const icon of iconsFromXrplMeta(await fetchJsonOnce(xrplMetaUrl(code, ref.issuer)))) add(icon);
   }
   const gravatar = await gravatarIconForIssuer(ref.ledger, ref.issuer);
   if (gravatar) add(gravatar);
   add(WELL_KNOWN_ICONS[plainTicker(code) + '.' + ref.issuer]);
   if (plainTicker(code) === 'XAH') add(NATIVE_LOGOS.XAH);
+  // Unknown Xahau token: a letter badge, so pills and lists never show an empty spot.
+  if (ref.ledger === 'xahau') add(xahauBadgeIcon(code, ref.issuer));
   return out;
 }
 
@@ -633,7 +706,8 @@ export function hydrateAssetIcons(root: ParentNode = document): void {
     if (cached?.url && !el.querySelector('img')) applyIcon(el, cached.url);
     if (cached) continue;
     // Token pills hide the icon until a logo has loaded (display:none never intersects), so they load right away.
-    if (io && !el.closest('.token-pill, [data-icon-eager]')) io.observe(el);
+    // Holdings cards (Activity > Tokens) and Tokeny rows also load right away, so no visible row stays blank until scrolled.
+    if (io && !el.closest('.token-pill, [data-icon-eager], .hold-card, .watch-row.is-token')) io.observe(el);
     else void fillIcon(el);
   }
 }

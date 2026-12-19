@@ -70,7 +70,7 @@
     <main>
       <nav class="privacy-brand"><a href="./"><img class="brand-mark" src="./favicon.svg" width="24" height="24" alt="" />Swapwick</a></nav>
       <h1>Privacy Policy</h1>
-      <p class="updated">Last updated: 18 December 2026</p>
+      <p class="updated">Last updated: 19 December 2026</p>
       <p>Operator: Mateusz Płaszczyński.</p>
       <p>
         Swapwick is an open-source XRPL and Xahau terminal at
@@ -89,6 +89,7 @@
         <li>Our Cloudflare Worker at <a href="https://swapwick.com/api">swapwick.com/api</a>: a ledger proxy, a feedback note you choose to send, the Xaman public API key, and an anonymous visit count at /api/visits. If the Worker cannot be reached, the visit count comes from the public counter at abacus.jasoncameron.dev instead.</li>
         <li>Xaman, to exchange the one-time token, sign transactions, and optionally store drawings.</li>
         <li>Wallet address lookups on the public ledger when you paste or watch an r-address.</li>
+        <li>The public Xahau JSON-RPC node at <a href="https://xahau.network/">xahau.network</a>, called directly by your browser for the Xahau Pools / Staking tab and Xahau DeFi positions (Xahau Balance Reward, Protocol X AMM pools, XXX DAO staking, Protocol X Lending, and the Xahau PriceOracle). Your public wallet address is sent to this public node only to read balances, trust lines, account objects, and hook states (account_namespace, ledger_entry). Swapwick stores no personal data and no private keys.</li>
       </ul>
       <p>A feedback note you send from the form, with the contact you choose to add, is stored in our Cloudflare D1 database so we can read and answer it. It is not shared or sold. To limit spam, the Worker keeps in Cloudflare KV a counter keyed by a SHA-256 hash of your IP address, for up to one hour after your last sent note (at most 5 notes). The IP address itself is not stored.</p>
       <h2>What we do not do</h2>
@@ -105,7 +106,7 @@
       <hr />
 
       <h1 lang="pl">Polityka prywatności</h1>
-      <p class="updated" lang="pl">Ostatnia aktualizacja: 18 grudnia 2026</p>
+      <p class="updated" lang="pl">Ostatnia aktualizacja: 19 grudnia 2026</p>
       <p lang="pl">Operator: Mateusz Płaszczyński.</p>
       <p lang="pl">
         Swapwick to otwarty terminal XRPL i Xahau pod adresem
@@ -124,6 +125,7 @@
         <li>Nasz Cloudflare Worker pod adresem <a href="https://swapwick.com/api">swapwick.com/api</a>: pośrednik ledgeru, notatka, którą sam wyślesz, publiczny klucz API Xaman oraz anonimowy licznik odwiedzin pod /api/visits. Gdy Worker jest nieosiągalny, licznik odwiedzin pochodzi z publicznego licznika abacus.jasoncameron.dev.</li>
         <li>Xaman: wymiana jednorazowego tokenu, podpisywanie transakcji i opcjonalny zapis rysunków.</li>
         <li>Odczyt adresu portfela w publicznym ledgerze, gdy wkleisz albo obserwujesz adres r.</li>
+        <li>Publiczny węzeł Xahau JSON-RPC pod adresem <a href="https://xahau.network/">xahau.network</a>, wywoływany bezpośrednio przez Twoją przeglądarkę dla zakładki Pule / Staking na Xahau i pozycji Xahau DeFi (nagroda Xahau za saldo, pule AMM Protocol X, staking XXX DAO, Lending Protocol X i Xahau PriceOracle). Twój publiczny adres portfela trafia do tego publicznego węzła wyłącznie po to, aby odczytać salda, linie zaufania, obiekty konta i stany Hooków (account_namespace, ledger_entry). Swapwick nie przechowuje danych osobowych ani kluczy prywatnych.</li>
       </ul>
       <p lang="pl">Notatkę wysłaną z formularza, razem z kontaktem, który sam dodasz, zapisujemy w naszej bazie Cloudflare D1, żeby ją przeczytać i odpowiedzieć. Nie udostępniamy jej ani nie sprzedajemy. Aby ograniczyć spam, Worker przechowuje w Cloudflare KV licznik podpisany skrótem SHA-256 Twojego adresu IP, przez maksymalnie godzinę od ostatniej wysłanej notatki (najwyżej 5 notatek). Sam adres IP nie jest zapisywany.</p>
       <h2 lang="pl">Czego nie robimy</h2>

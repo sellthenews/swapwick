@@ -3,15 +3,17 @@
 
 /** DEX side panel for the XRP Ledger and Xahau: book, depth, trade, swap, AMM and account. */
 
-import { t, getLang, onLangChange } from '../i18n';
+import { t, getLang, onLangChange, formatNumber } from '../i18n';
 import { getStocksProxyUrl } from '../config';
 import { assetIconHtml, hydrateAssetIcons, ledgerTokenIconId } from '../asset-icon';
 import { escapeHtml } from '../html';
 import { ledgerRpc, parseAmmInfo, tradesFromAccountTx } from '../sources/ledger-rpc';
 import { amountValue, getDexNetwork, loadDexNetworkId, type LedgerAmount } from '../sources/dex-networks';
 import { lookupDexPair } from '../sources/dex';
-import { CLASSIC_ADDRESS_RE, DEFAULT_PAIRS, decodeXrplCurrency, encodeXrplCurrency, type DexPairRef } from '../sources/ledger-tokens';
+import { CLASSIC_ADDRESS_RE, CURATED_XAHAU_PAIRS, DEFAULT_PAIRS, XAHAU_PROTOCOL_X_TOKENS, decodeXrplCurrency, encodeXrplCurrency, type DexPairRef } from '../sources/ledger-tokens';
 import { depthCurve, estimateFill, fetchOrderBook, groupLevels, spread, type OrderBook } from './book';
+import { quoteHybrid, quoteHybridIn, type AmmPoolQuote, type HybridQuote } from './xrpl-quote';
+import { isXahauPoolReceipt, marketId, marketTouch, swapMarket, type SwapMarket } from './swap-market';
 import { snapshotOrderBook } from './market-snapshot';
 import { fetchServerPrices, serverPriceKey } from './server-prices';
 import { priceDecimals } from '../ohlc-legend';
@@ -60,6 +62,29 @@ import { xahauTokenInfo } from './xahau-pairs';
 import { pinNativeFirst, isNativeCode } from './native-first';
 import { lookalikeWarning, type IssuerFlags } from './issuers';
 import { verificationBadge, verifyToken } from './token-verification';
+import {
+  PROTOCOL_X_AMM_POOLS,
+  PROTOCOL_X_LENDING_POOLS,
+  buildClaimRewardTx,
+  buildDaoProfitClaimTx,
+  buildDaoRvnClaimTx,
+  buildXahauAmmSwapTx,
+  computeXahauDefiPortfolio,
+  findProtocolXAmmPoolForPair,
+  quoteProtocolXAmmSwap,
+  oracleCrossRate,
+  oracleDeviationPct,
+  buildDaoStakeTx,
+  buildDaoUnstakeTx,
+  buildLendingBurnTx,
+  buildLendingDepositTx,
+  buildLendingWithdrawTx,
+  buildProtocolXAmmAddTx,
+  buildProtocolXAmmRemoveTx,
+  fetchXahauDefiSnapshot,
+  type XahauDefiSnapshot,
+} from './xahau-defi';
+import { renderXahauDefiHtml, renderXahauDefiPortfolioHtml, renderXahauSwapRouteHtml, updateXahauDefiYield, xamanTxTypeNotAllowed, type XahauDefiSubTab, type XahauDefiUiState } from './xahau-defi-ui';
 
 type Tab = 'book' | 'trade' | 'swap' | 'amm' | 'account';
 const DEX_TAB_KEY = 'opencharts:dex-tab';
@@ -88,7 +113,9 @@ function code(asset: Asset): string {
 function readDexTab(): Tab {
   try {
     const raw = localStorage.getItem(DEX_TAB_KEY);
-    if (raw === 'book' || raw === 'trade' || raw === 'swap' || raw === 'amm' || raw === 'account') return raw;
+    // The order book moved next to the chart (Chart | Book switch); a saved "book" tab falls back to Swap.
+    if (raw === 'book') return 'swap';
+    if (raw === 'trade' || raw === 'swap' || raw === 'amm' || raw === 'account') return raw;
   } catch {
     /* ignore */
   }
@@ -205,6 +232,16 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   let base: Asset = { currency: 'XRP' };
   let quote: Asset = { currency: 'RLUSD' };
   let tab: Tab = readDexTab();
+  // Chart | Book switch above the chart: when the book view is on, the book renders in #chart-book-pane.
+  const CHART_VIEW_KEY = 'opencharts:chart-view';
+  const bookPane = document.getElementById('chart-book-pane');
+  const viewSwitch = document.getElementById('chart-view-switch');
+  let bookView = false;
+  try {
+    bookView = localStorage.getItem(CHART_VIEW_KEY) === 'book' && !!bookPane;
+  } catch {
+    bookView = false;
+  }
   let acctTab: AcctTab = 'tokens';
   let hideZero = true;
   let holdSort: 'token' | 'hold' | 'price' | 'share' | 'pnl' = 'hold';
@@ -239,6 +276,20 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   let signGen = 0;
   let amm: { reserveA: number; reserveB: number; lpSupply: number; lpCurrency: string; lpIssuer: string; fee: number; account: string } | null = null;
   let ammErr = '';
+  let xahauDefiSnap: XahauDefiSnapshot | null = null;
+  let xahauSwapRoute: 'auto' | 'book' | 'amm' = 'auto';
+  let xahauDefiFlight: Promise<void> | null = null;
+  const xahauDefiUi: XahauDefiUiState = {
+    subTab: 'staking',
+    selectedPoolId: 'elp',
+    poolMode: 'add',
+    selectedLendingId: 'lxh',
+    loading: false,
+    error: '',
+    note: '',
+    busy: false,
+    connected: false,
+  };
   let pairSeq = 0;
   let renderedPair = '';
   let priceTouched = false;
@@ -261,7 +312,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       <button type="button" role="tab" data-dex-tab="trade"></button>
       <button type="button" role="tab" data-dex-tab="swap"></button>
       <button type="button" role="tab" data-dex-tab="amm"></button>
-      <button type="button" role="tab" data-dex-tab="book"></button>
     </div>
     <div class="dex-body" id="dex-body"></div>
     <p class="dex-foot" id="dex-foot"></p>`;
@@ -281,15 +331,20 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    const labels: Record<Tab, string> = { book: t('dex.tabBook'), trade: t('dex.tabTrade'), swap: t('dex.tabSwap'), amm: 'AMM', account: t('dex.tabAccount') };
+    const labels: Record<Tab, string> = {
+      book: t('dex.tabBook'),
+      trade: t('dex.tabTrade'),
+      swap: t('dex.tabSwap'),
+      amm: ledger === 'xahau' ? t('dex.tabXahauDefi') : 'AMM',
+      account: t('dex.tabAccount'),
+    };
     const xappTab = xappActive() ? document.documentElement.dataset.xappTab : '';
     const xappTrade = xappTab === 'trade';
     const xappActivity = xappTab === 'activity';
     root.querySelectorAll<HTMLButtonElement>('[data-dex-tab]').forEach((b) => {
       const id = b.dataset.dexTab as Tab;
       b.textContent = labels[id];
-      const notOnXrpl = id === 'amm' && ledger !== 'xrpl';
-      b.hidden = notOnXrpl || (xappTrade && id === 'account') || xappActivity;
+      b.hidden = (xappTrade && id === 'account') || xappActivity;
       b.classList.toggle('is-active', id === tab);
       b.setAttribute('aria-selected', id === tab ? 'true' : 'false');
     });
@@ -467,9 +522,123 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+  async function loadXahauDefi(force = false, targetAddr?: string | null): Promise<void> {
+    if (ledger !== 'xahau') return;
+    const addr = targetAddr !== undefined ? targetAddr : (walletSession().address ?? null);
+    if (!force && xahauDefiSnap && xahauDefiSnap.userAccount === addr && Date.now() - xahauDefiSnap.fetchedAt < 15_000) {
+      return;
+    }
+    if (xahauDefiFlight) return xahauDefiFlight;
+    xahauDefiUi.loading = true;
+    xahauDefiUi.error = '';
+    xahauDefiFlight = (async () => {
+      try {
+        xahauDefiSnap = await fetchXahauDefiSnapshot(addr);
+        xahauDefiUi.error = '';
+      } catch (err) {
+        xahauDefiUi.error = err instanceof Error ? err.message : String(err);
+      } finally {
+        xahauDefiUi.loading = false;
+        xahauDefiFlight = null;
+      }
+    })();
+    return xahauDefiFlight;
+  }
+
+  /** Status/error text of a Xahau DeFi action; Xaman 635/711 (transaction type not enabled for the app) gets a plain Polish hint plus the original text. */
+  function xahauDefiNoteText(message: string): string {
+    const safe = escapeHtml(message);
+    if (!xamanTxTypeNotAllowed(message)) return safe;
+    return 'Xaman odrzucił tę transakcję: ten typ transakcji nie jest włączony w ustawieniach aplikacji Swapwick w Xaman Developer Console. ' + safe;
+  }
+
+  /** Scroll the inline note of the last Xahau DeFi action into view (phones: the top of the tab is off-screen). */
+  let xahauDefiRevealNote = false;
+  function revealXahauDefiNote(): void {
+    if (!xahauDefiRevealNote) return;
+    xahauDefiRevealNote = false;
+    const el = body.querySelector<HTMLElement>('.xdefi-note');
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    if (r.top < 0 || r.bottom > vh) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function setXahauDefiNote(note: string, noteFor: string): void {
+    xahauDefiUi.note = note;
+    xahauDefiUi.noteFor = noteFor;
+    xahauDefiRevealNote = Boolean(note);
+  }
+
+  /** Transaction waiting for the inline pre-sign confirmation. */
+  let xahauDefiPendingTx: { tx: TxJson; target: string } | null = null;
+
+  function askXahauDefiConfirm(tx: TxJson, target: string, text: string): void {
+    xahauDefiPendingTx = { tx, target };
+    xahauDefiUi.confirm = { target, text };
+    setXahauDefiNote('', target);
+    xahauDefiRevealNote = false;
+    render();
+    const el = body.querySelector<HTMLElement>('.xdefi-confirm');
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      if (r.top < 0 || r.bottom > vh) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+
+  function clearXahauDefiConfirm(): void {
+    xahauDefiPendingTx = null;
+    xahauDefiUi.confirm = null;
+  }
+
+  function xdefiAmt(n: number): string {
+    return formatNumber(n, { maximumFractionDigits: 6 });
+  }
+
+  async function signXahauDefiTx(tx: TxJson, noteFor = ''): Promise<void> {
+    if (xahauDefiUi.busy) return;
+    const networkNote = xappSignBlock();
+    if (networkNote) {
+      setXahauDefiNote(escapeHtml(networkNote), noteFor);
+      render();
+      return;
+    }
+    xahauDefiUi.busy = true;
+    xahauDefiUi.error = '';
+    setXahauDefiNote(escapeHtml(t('dex.openXaman')), noteFor);
+    render();
+    try {
+      let prepared = tx;
+      if (xahauDefiSnap && xahauDefiSnap.ledgerIndex > 0) {
+        prepared = withLastLedger(tx, xahauDefiSnap.ledgerIndex);
+      }
+      const res = await signWithWallet('xahau', prepared);
+      if (!res.signed) {
+        const why = res.reason === 'network' ? t('xapp.networkMismatch') : res.reason === 'timeout' ? t('xapp.expired') : res.reason === 'unconfirmed' ? t('xapp.unconfirmed') : t('xapp.rejected');
+        setXahauDefiNote(escapeHtml(why), noteFor);
+        return;
+      }
+      setXahauDefiNote(signedNote(res.txid), noteFor);
+      refreshAfterSign();
+      window.setTimeout(() => {
+        void loadXahauDefi(true).then(() => { if (!formFieldFocused()) render(); });
+      }, 2_500);
+    } catch (err) {
+      setXahauDefiNote(xahauDefiNoteText(err instanceof Error ? err.message : String(err)), noteFor);
+    } finally {
+      xahauDefiUi.busy = false;
+      render();
+    }
+  }
+
   async function loadAmm(): Promise<void> {
     amm = null;
     ammErr = '';
+    if (ledger === 'xahau') {
+      await loadXahauDefi();
+      return;
+    }
     if (ledger !== 'xrpl') return;
     const net = getDexNetwork('xrpl')!;
     const spec = (a: Asset) => (isNative(a, 'xrpl') ? { currency: 'XRP' } : { currency: ledgerAmountCurrency(a), issuer: a.issuer });
@@ -507,7 +676,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (timer) clearInterval(timer);
     timer = setInterval(() => {
       if (!visible || document.hidden) return;
-      if (tab === 'book' || tab === 'trade' || tab === 'swap') void loadBook();
+      if (tab === 'book' || tab === 'trade' || tab === 'swap' || bookView) void loadBook();
     }, 8000);
   }
 
@@ -540,7 +709,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function paintBook(): void {
-    const host = body.querySelector<HTMLElement>('.dex-book');
+    const host = (bookView && bookPane ? bookPane : body).querySelector<HTMLElement>('.dex-book');
     if (!host || !book) return;
     const scroll = body.scrollTop;
     const asks = groupLevels(book.asks, BOOK_ROWS).reverse();
@@ -579,7 +748,9 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function scheduleBookPaint(): void {
-    if (!body.querySelector('.dex-book')) {
+    if (bookView && bookPane) {
+      if (!bookPane.querySelector('.dex-book')) renderBookPane();
+    } else if (!body.querySelector('.dex-book')) {
       render();
       return;
     }
@@ -587,6 +758,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (wait <= 0) {
       bookPaintAt = Date.now();
       paintBook();
+      if (bookView && bookPane) drawDepthIn(bookPane);
       return;
     }
     if (bookPaintTimer != null) return;
@@ -594,6 +766,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       bookPaintTimer = undefined;
       bookPaintAt = Date.now();
       paintBook();
+      if (bookView && bookPane) drawDepthIn(bookPane);
     }, wait);
   }
 
@@ -657,6 +830,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function refreshBookView(): void {
+    if (bookView) scheduleBookPaint();
     if (tab !== 'book' && tab !== 'trade' && tab !== 'swap') return;
     if (tab === 'book') scheduleBookPaint();
     else if (formHeld()) softBookRefresh();
@@ -699,7 +873,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function drawDepth(): void {
-    const canvas = body.querySelector<HTMLCanvasElement>('#dex-depth');
+    drawDepthIn(body);
+  }
+
+  function drawDepthIn(scope: HTMLElement): void {
+    const canvas = scope.querySelector<HTMLCanvasElement>('#dex-depth');
     if (!canvas || !book) return;
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth || 320;
@@ -1039,6 +1217,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     };
     for (const a of [base, quote]) add(a);
     if (account) for (const l of account.lines) if (l.value > 0) add({ currency: l.currency, issuer: l.issuer });
+    // Xahau: offer the Protocol X tokens from our AMM / staking / lending pools even when the wallet holds none.
+    // Pool LP tokens and lending receipts (ELP, XLP, RLP, LXH, LEV) are not bought on the DEX; offer only tradable tokens.
+    if (ledger === 'xahau') for (const t of XAHAU_PROTOCOL_X_TOKENS) if (!isXahauPoolReceipt({ currency: t.code, issuer: t.issuer })) add({ currency: t.code, issuer: t.issuer });
+    if (ledger === 'xahau') for (const p of CURATED_XAHAU_PAIRS) if (p.quoteIssuer) add({ currency: p.quote, issuer: p.quoteIssuer });
     return pinNativeFirst(list, (asset) => isNativeCode(asset.currency, asset.issuer, NATIVE[ledger]));
   }
 
@@ -1067,8 +1249,17 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function applyTradeTokenPick(which: 'pay' | 'receive', picked: Asset): void {
     const payAsset = side === 'buy' ? quote : base;
     const recvAsset = side === 'buy' ? base : quote;
-    const nextPay = which === 'pay' ? picked : payAsset;
-    const nextRecv = which === 'receive' ? picked : recvAsset;
+    let nextPay = which === 'pay' ? picked : payAsset;
+    let nextRecv = which === 'receive' ? picked : recvAsset;
+    // Xahau markets are quoted in XAH: picking EVR while paying USD would open EVR/USD (thin or empty).
+    // Pair the picked token with XAH unless the other side is already XAH or the picked token is XAH.
+    if (ledger === 'xahau' && !isNative(picked, 'xahau')) {
+      const other = which === 'pay' ? nextRecv : nextPay;
+      if (!isNative(other, 'xahau') && !sameAsset(other, picked)) {
+        if (which === 'pay') nextRecv = { currency: 'XAH' };
+        else nextPay = { currency: 'XAH' };
+      }
+    }
     if (sameAsset(nextPay, payAsset) && sameAsset(nextRecv, recvAsset)) {
       render();
       return;
@@ -1151,6 +1342,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         ${amountCard(t('dex.youReceive'), 'receive', to, balanceOf(to), '', 'to', list)}
       </div>
       <p class="dex-route" data-dex-quote></p>
+      <div data-xahau-route></div>
       ${slipControlHtml()}
       <div class="trade-sum swap-sum-card" data-swap-sum>
         <div data-dex-fees></div>
@@ -1311,6 +1503,183 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+  function xahauOracleRef(from: Asset, to: Asset, xRoute: NonNullable<ReturnType<typeof resolveXahauSwapRoute>>, pay: number) {
+    const oracle = xahauDefiSnap?.oracle ?? null;
+    if (!oracle) return null;
+    const refRate = oracleCrossRate(oracle, code(from), code(to));
+    if (refRate == null) return null;
+    let eff: number | null = null;
+    if (xRoute.active === 'amm') {
+      eff = xRoute.ammUnitQuote?.effectiveOutPerIn ?? null;
+    } else {
+      const unit = bookUnitPrice(from, to);
+      const payingQuote = assetKey(from) === assetKey(quote) && assetKey(to) === assetKey(base);
+      const payingBase = assetKey(from) === assetKey(base) && assetKey(to) === assetKey(quote);
+      if (unit != null && unit > 0 && (payingQuote || payingBase)) {
+        const size = pay > 0 ? (payingBase ? pay : pay / unit) : 0;
+        const fill = size > 0 && book ? estimateFill(book, payingBase ? 'sell' : 'buy', size) : null;
+        const px = fill?.avgPrice && fill.avgPrice > 0 ? fill.avgPrice : unit;
+        eff = payingQuote ? 1 / px : px;
+      }
+    }
+    const sec = Math.max(0, Math.floor(Date.now() / 1000 - oracle.lastUpdateSec));
+    const age = sec < 3600 ? t('xdefi.oracleMinAgo', { n: String(Math.max(1, Math.round(sec / 60))) }) : t('xdefi.oracleHAgo', { n: String(Math.round(sec / 3600)) });
+    return { fromCode: code(from), toCode: code(to), refRate, devPct: oracleDeviationPct(eff, refRate), provider: oracle.provider || 'onexah', age, stale: oracle.stale };
+  }
+
+  function resolveXahauSwapRoute(from: Asset, to: Asset, pay: number, slipFrac: number) {
+    if (ledger !== 'xahau') return null;
+    const match = findProtocolXAmmPoolForPair(from, to);
+    if (!match) return null;
+    const poolView = xahauDefiSnap?.ammPools.find((p) => p.def.id === match.pool.id) ?? null;
+    const m = swapMarketOf(from, to);
+    ensureSwapMarketBook(m);
+    const unit = m && !swapMarketIsChart(m) ? swapTouch(from, to) : bookUnitPrice(from, to);
+    const payingQuote = m ? !m.payingBase : false;
+    const payingBase = m ? m.payingBase : false;
+    const bookUnitOut = unit != null && unit > 0 && (payingQuote || payingBase) ? (payingQuote ? 1 / unit : unit) : null;
+    const bookDepth = pay > 0 ? hybridOut(from, to, pay) : null;
+    const bookOut = bookDepth && bookDepth.amountOut > 0 ? bookDepth.amountOut : pay > 0 ? (bookUnitOut != null ? pay * bookUnitOut : null) : bookUnitOut;
+    const ammUnitQuote = poolView?.state ? quoteProtocolXAmmSwap(poolView.state, match.direction, pay > 0 ? pay : 1, slipFrac) : null;
+    const ammOut = ammUnitQuote ? ammUnitQuote.amountOut : null;
+    const better: 'book' | 'amm' = ammOut != null && (bookOut == null || ammOut > bookOut) ? 'amm' : 'book';
+    let active: 'book' | 'amm' = xahauSwapRoute === 'auto' ? better : xahauSwapRoute;
+    // A manual "Arkusz DEX" pick with no book offers falls back to the pool instead of showing nothing.
+    if (active === 'book' && bookOut == null && ammOut != null && !swapBookPending(m)) active = 'amm';
+    return { match, poolView, ammQuote: pay > 0 ? ammUnitQuote : null, ammUnitQuote, bookOut, ammOut, better, active };
+  }
+
+  /** Per-pair AMM reserves for quotes. Loaded lazily in the background, only from Swap / Trade Market. */
+  const quoteAmmCache = new Map<string, { at: number; pool: AmmPoolQuote | null }>();
+  const quoteAmmFlight = new Set<string>();
+  const QUOTE_AMM_TTL_MS = 20_000;
+
+  function quoteAmmKey(): string {
+    return ledger + ':' + assetKey(base) + ':' + assetKey(quote);
+  }
+
+  /** Fresh cached pool for the active pair: undefined = not loaded, null = no pool. */
+  function quoteAmm(): AmmPoolQuote | null | undefined {
+    if (ledger !== 'xrpl') return null;
+    const hit = quoteAmmCache.get(quoteAmmKey());
+    if (hit && Date.now() - hit.at < QUOTE_AMM_TTL_MS) return hit.pool;
+    return undefined;
+  }
+
+  function ensureQuoteAmm(): void {
+    if (ledger !== 'xrpl') return;
+    if (!(tab === 'swap' || (tab === 'trade' && orderType === 'market'))) return;
+    // Only while the DEX panel is actually on screen (not at chart start, token list or Activity/Konto).
+    if (!visible) return;
+    if (xappActive() && document.documentElement.dataset.xappTab !== 'trade') return;
+    const key = quoteAmmKey();
+    if (quoteAmm() !== undefined || quoteAmmFlight.has(key)) return;
+    const net = getDexNetwork('xrpl');
+    if (!net) return;
+    // The default quote starts as RLUSD without an issuer until the pair resolves. Wait instead of throwing
+    // ("Token RLUSD needs an issuer") and never cache a miss for an unresolved pair.
+    const unresolved = (a: Asset) => !isNative(a, 'xrpl') && !a.issuer;
+    if (unresolved(base) || unresolved(quote)) return;
+    quoteAmmFlight.add(key);
+    const spec = (a: Asset) => (isNative(a, 'xrpl') ? { currency: 'XRP' } : { currency: encodeXrplCurrency(a.currency), issuer: a.issuer });
+    const b = base;
+    const q = quote;
+    void ledgerRpc<{ amm?: { amount?: LedgerAmount; amount2?: LedgerAmount; trading_fee?: number } }>(net, 'amm_info', { asset: spec(b), asset2: spec(q), ledger_index: 'validated' })
+      .then((res) => {
+        const x = amountValue(res.amm?.amount, 'XRP');
+        const y = amountValue(res.amm?.amount2, 'XRP');
+        let pool: AmmPoolQuote | null = null;
+        if (res.amm && x && y && x.value > 0 && y.value > 0) {
+          const flipped = decodeXrplCurrency(x.currency).toUpperCase() !== code(b).toUpperCase();
+          // trading_fee is in 1/100000 units: 500 = 0.5 % = fraction 0.005.
+          pool = { base: flipped ? y.value : x.value, quote: flipped ? x.value : y.value, fee: Number(res.amm.trading_fee ?? 0) / 100000 };
+        }
+        quoteAmmCache.set(key, { at: Date.now(), pool });
+      })
+      .catch(() => {
+        quoteAmmCache.set(key, { at: Date.now(), pool: null });
+      })
+      .finally(() => {
+        quoteAmmFlight.delete(key);
+        if (key !== quoteAmmKey()) return;
+        const swapForm = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
+        if (swapForm && tab === 'swap') paintSwapQuote(swapForm);
+        if (tab === 'trade' && orderType === 'market') updateEstimate();
+      });
+  }
+
+  /**
+   * Swap can pick tokens other than the chart pair (XAH -> EVR while the chart shows XAH/USD).
+   * Books of those markets load lazily, only while the Swap tab paints them.
+   */
+  const swapBookCache = new Map<string, { at: number; book: OrderBook | null }>();
+  const swapBookFlight = new Set<string>();
+  const SWAP_BOOK_TTL_MS = 15_000;
+
+  function swapMarketOf(from: Asset, to: Asset): SwapMarket | null {
+    return swapMarket(from, to, base, quote, NATIVE[ledger]);
+  }
+
+  function swapMarketIsChart(m: SwapMarket): boolean {
+    return assetKey(m.base) === assetKey(base) && assetKey(m.quote) === assetKey(quote);
+  }
+
+  function swapMarketBook(m: SwapMarket | null): OrderBook | null {
+    if (!m) return null;
+    if (swapMarketIsChart(m)) return book;
+    const hit = swapBookCache.get(marketId(ledger, m));
+    return hit ? hit.book : null;
+  }
+
+  function ensureSwapMarketBook(m: SwapMarket | null): void {
+    if (!m || swapMarketIsChart(m) || tab !== 'swap') return;
+    const id = marketId(ledger, m);
+    const hit = swapBookCache.get(id);
+    if ((hit && Date.now() - hit.at < SWAP_BOOK_TTL_MS) || swapBookFlight.has(id)) return;
+    swapBookFlight.add(id);
+    void fetchOrderBook(ledger, m.base, m.quote, 60, true)
+      .then((b) => {
+        swapBookCache.set(id, { at: Date.now(), book: b });
+      })
+      .catch(() => {
+        swapBookCache.set(id, { at: Date.now(), book: hit ? hit.book : null });
+      })
+      .finally(() => {
+        swapBookFlight.delete(id);
+        const live = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
+        if (live && tab === 'swap') paintSwapQuote(live);
+      });
+  }
+
+  function swapBookPending(m: SwapMarket | null): boolean {
+    if (!m || swapMarketIsChart(m)) return false;
+    return !swapBookCache.has(marketId(ledger, m));
+  }
+
+  /** Expected output for paying pay of from to get to: book depth plus, on XRPL, the AMM. */
+  function hybridOut(from: Asset, to: Asset, pay: number): HybridQuote | null {
+    if (!(pay > 0)) return null;
+    const m = swapMarketOf(from, to);
+    if (!m) return null;
+    const pool = swapMarketIsChart(m) ? quoteAmm() : null;
+    return quoteHybrid(swapMarketBook(m), m.side, pay, pool === undefined ? null : pool);
+  }
+
+  /** Input of from needed to receive got of to. */
+  function hybridIn(from: Asset, to: Asset, got: number): HybridQuote | null {
+    if (!(got > 0)) return null;
+    const m = swapMarketOf(from, to);
+    if (!m) return null;
+    const pool = swapMarketIsChart(m) ? quoteAmm() : null;
+    return quoteHybridIn(swapMarketBook(m), m.side, got, pool === undefined ? null : pool);
+  }
+
+  /** Book touch (quote per base) for the Swap selection's own market. */
+  function swapTouch(from: Asset, to: Asset): number | null {
+    const m = swapMarketOf(from, to);
+    return m ? marketTouch(swapMarketBook(m), m.side) : null;
+  }
+
   function paintSwapQuote(form: HTMLFormElement): void {
     const { from, to } = swapSelection(form);
     paintSwapIcons(form, from, to);
@@ -1320,38 +1689,120 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (payEl) normalizeDecimalInput(payEl);
     if (receiveEl) normalizeDecimalInput(receiveEl);
     const pay = num(payEl);
-    const unit = bookUnitPrice(from, to);
-    const payingQuote = assetKey(from) === assetKey(quote) && assetKey(to) === assetKey(base);
-    const payingBase = assetKey(from) === assetKey(base) && assetKey(to) === assetKey(quote);
+    const swapM = swapMarketOf(from, to);
+    ensureSwapMarketBook(swapM);
+    const swapBook = swapMarketBook(swapM);
+    const onChartPair = !swapM || swapMarketIsChart(swapM);
+    const unit = onChartPair ? bookUnitPrice(from, to) : swapTouch(from, to);
+    const payingQuote = swapM ? !swapM.payingBase : false;
+    const payingBase = swapM ? swapM.payingBase : false;
+    const mBase = swapM ? swapM.base : base;
+    const mQuote = swapM ? swapM.quote : quote;
     const active = document.activeElement;
-    if (unit != null && unit > 0 && payEl && receiveEl && (payingQuote || payingBase)) {
+    ensureQuoteAmm();
+    const clearStale = (): void => {
+      // Never leave an older pair's amount (or the "0" placeholder looking like a quote) in Receive.
+      if (receiveEl && active !== receiveEl && receiveEl.value !== '') receiveEl.value = '';
+    };
+    const poolReceipt = ledger === 'xahau' && (isXahauPoolReceipt(from) || isXahauPoolReceipt(to));
+    const xRoute = resolveXahauSwapRoute(from, to, pay, swapSlipPct(form) / 100);
+    const routeHost = form.querySelector<HTMLElement>('[data-xahau-route]');
+    if (routeHost) {
+      routeHost.innerHTML = xRoute
+        ? renderXahauSwapRouteHtml({
+            active: xRoute.active,
+            better: xRoute.better,
+            poolLabel: xRoute.match.pool.lpCode,
+            toCode: code(to),
+            bookOut: xRoute.bookOut,
+            ammOut: xRoute.ammOut,
+            hasPay: pay > 0,
+            oracle: xahauOracleRef(from, to, xRoute, pay),
+          })
+        : '';
+    }
+    if (xRoute && !xahauDefiSnap && !xahauDefiFlight) {
+      void loadXahauDefi().then(() => {
+        const live = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
+        if (live) paintSwapQuote(live);
+      });
+    }
+    if (xRoute && xRoute.active === 'amm') {
+      if (receiveEl && active !== receiveEl) {
+        if (xRoute.ammQuote && xRoute.ammQuote.amountOut > 0) receiveEl.value = formatAmountInput(xRoute.ammQuote.amountOut, 6);
+        else if (!(pay > 0)) receiveEl.value = '';
+      }
+      const quoteEl = form.querySelector<HTMLElement>('[data-dex-quote]');
+      if (quoteEl) {
+        quoteEl.textContent = xRoute.ammUnitQuote
+          ? t('xdefi.routeAmm') + ' (' + xRoute.match.pool.lpCode + '): 1 ' + code(from) + ' ≈ ' + fmt(xRoute.ammUnitQuote.effectiveOutPerIn, 6) + ' ' + code(to)
+          : t('xdefi.routeAmm') + ' (' + xRoute.match.pool.lpCode + '): ' + t('dex.loading');
+      }
+      const line = (label: string, value: string) => '<div><span>' + escapeHtml(label) + '</span><strong>' + escapeHtml(value) + '</strong></div>';
+      const rows: string[] = [];
+      if (xRoute.ammUnitQuote) {
+        rows.push(line(t('dex.rate'), '1 ' + code(from) + ' ≈ ' + fmt(xRoute.ammUnitQuote.effectiveOutPerIn, 6) + ' ' + code(to)));
+        rows.push(line(t('xdefi.swapFee'), (xRoute.ammUnitQuote.feeBps / 100).toFixed(2) + '%'));
+        rows.push(line(t('dex.impact'), (xRoute.ammQuote?.priceImpactPct ?? 0).toFixed(2) + '%'));
+        rows.push(line(t('dex.minReceived'), xRoute.ammQuote && xRoute.ammQuote.minOut > 0 ? fmt(xRoute.ammQuote.minOut, 6) + ' ' + code(to) : '—'));
+      }
+      paintSwapSlip(form);
+      const feesEl = form.querySelector<HTMLElement>('[data-dex-fees]');
+      if (feesEl) feesEl.innerHTML = rows.join('');
+      const button = form.querySelector<HTMLButtonElement>('[data-dex-swap]');
+      if (button) button.disabled = swapRiskBlocked(form);
+      const sign = body.querySelector<HTMLButtonElement>('[data-dex-sign]');
+      if (sign && preview?.orderType !== 'other') sign.disabled = swapRiskBlocked(form) || !walletSession().address;
+      paintSpendNote(form, from);
+      return;
+    }
+    if (poolReceipt && payEl && receiveEl) {
+      clearStale();
+      if (active === receiveEl) receiveEl.value = '';
+    } else if (payEl && receiveEl && (payingQuote || payingBase)) {
       if (active === receiveEl) {
         const got = num(receiveEl);
-        const back = payingQuote ? got * unit : got / unit;
+        const depth = hybridIn(from, to, got);
+        const back = depth ? depth.amountIn : unit != null && unit > 0 ? (payingQuote ? got * unit : got / unit) : NaN;
         if (got > 0 && Number.isFinite(back) && back > 0) payEl.value = formatAmountInput(back, 8);
         else if (!(got > 0)) payEl.value = '';
       } else {
-        const out = payingQuote ? pay / unit : pay * unit;
+        const depth = hybridOut(from, to, pay);
+        const out = depth ? depth.amountOut : unit != null && unit > 0 ? (payingQuote ? pay / unit : pay * unit) : NaN;
         if (pay > 0 && Number.isFinite(out) && out > 0) receiveEl.value = formatAmountInput(out, 8);
         else if (!(pay > 0)) receiveEl.value = '';
+        else if (!(depth && depth.partial) && !swapBookPending(swapM)) clearStale();
       }
     }
     const quoteEl = form.querySelector<HTMLElement>('[data-dex-quote]');
-    if (quoteEl) {
+    if (quoteEl && poolReceipt) {
+      quoteEl.textContent = t('dex.poolReceipt');
+    } else if (quoteEl && !onChartPair) {
+      quoteEl.textContent = unit != null ? 'Book price: ' + fmt(unit, 8) + ' ' + code(mQuote) + ' / ' + code(mBase) : swapBook ? 'Book price: —' : 'Book price: ' + t('dex.loading');
+    } else if (quoteEl) {
       quoteEl.textContent = unit != null ? `Book price: ${fmt(unit, 8)} ${code(quote)} / ${code(base)}` : book ? 'Book price: —' : 'Book price: loading';
     }
     // Rate and price impact only. Xaman shows the network fee in its own sign sheet.
     const line = (label: string, value: string) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
     const rows: string[] = [];
-    if (unit != null && unit > 0) {
-      rows.push(line(t('dex.rate'), `1 ${code(base)} = ${fmt(unit, 8)} ${code(quote)}`));
+    if (poolReceipt) {
+      rows.push(line(t('dex.poolReceipt'), ''));
+    } else if (pay > 0 && receiveEl && !(num(receiveEl) > 0) && active !== receiveEl) {
+      rows.push(line(swapBookPending(swapM) ? t('dex.loading') : t('dex.noLiquidity'), ''));
+    } else if (unit != null && unit > 0) {
+      rows.push(line(t('dex.rate'), `1 ${code(mBase)} = ${fmt(unit, 8)} ${code(mQuote)}`));
       const size = pay > 0 && (payingQuote || payingBase) ? (payingBase ? pay : pay / unit) : 0;
       const fill = size > 0 && book ? estimateFill(book, payingBase ? 'sell' : 'buy', size) : null;
-      const impact = fill?.avgPrice && fill.avgPrice > 0 ? priceImpactPct(unit, fill.avgPrice) : 0;
+      const depthNow = hybridOut(from, to, pay);
+      const impact = depthNow && depthNow.outPerIn > 0
+        ? priceImpactPct(unit, payingBase ? depthNow.outPerIn : 1 / depthNow.outPerIn)
+        : fill?.avgPrice && fill.avgPrice > 0 ? priceImpactPct(unit, fill.avgPrice) : 0;
       rows.push(line(t('dex.impact'), `${impact.toFixed(2)}%`));
       const got = num(receiveEl);
       const min = minimumReceived(got, swapSlipPct(form));
       rows.push(line(t('dex.minReceived'), min > 0 ? `${fmt(min)} ${code(to)}` : '—'));
+      const depth = active === receiveEl ? null : hybridOut(from, to, pay);
+      if (depth && depth.partial) rows.push(line(t('dex.lowLiquidity'), t('dex.partial', { n: fmt(depth.filledIn) + ' ' + code(from) })));
     }
     paintSwapSlip(form);
     const feesEl = form.querySelector<HTMLElement>('[data-dex-fees]');
@@ -1444,6 +1895,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function ammHtml(): string {
+    if (ledger === 'xahau') {
+      xahauDefiUi.connected = Boolean(walletSession().address);
+      return renderXahauDefiHtml(xahauDefiSnap, xahauDefiUi);
+    }
     if (ledger !== 'xrpl') return `<p class="dex-muted">${escapeHtml(t('dex.noAmmXahau'))}</p>`;
     if (!amm && !ammErr) return `<p class="dex-muted">${escapeHtml(t('dex.loading'))}</p>`;
     if (!amm) return `<p class="dex-muted">${escapeHtml(ammErr)}</p>`;
@@ -1692,9 +2147,14 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (!account || !pricesReady) return { value: null, unpriced: [] };
     let value = spendableNative(account.native, account.reserve);
     const unpriced: string[] = [];
+    const defi = ledger === 'xahau' && xahauDefiSnap && xahauDefiSnap.userAccount === watchAddress()
+      ? computeXahauDefiPortfolio(xahauDefiSnap)
+      : null;
+    const covered = new Set(defi?.coveredTokenKeys ?? []);
     for (const line of account.lines) {
       if (!(line.value > 1e-12)) continue;
       const name = decodeXrplCurrency(line.currency);
+      if (covered.has(name.toUpperCase() + '.' + (line.issuer ?? ''))) continue;
       const px = priceOf(name, line.issuer ?? '');
       if (px == null || !Number.isFinite(px) || px < 0) {
         unpriced.push(name);
@@ -1702,6 +2162,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
       value += line.value * px;
     }
+    if (defi) value += defi.totalValueXah;
     unpriced.sort((a, b) => a.localeCompare(b));
     return { value, unpriced };
   }
@@ -2294,7 +2755,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function accountPoolsHtml(): string {
     if (!account) return '';
     const lps = accountAmmLpLines(account.lines);
-    if (!lps.length) return `<p class="dex-muted">${escapeHtml(t('acct.noPools'))}</p>`;
+    // On Xahau the DeFi positions card above already lists pools / staking (or says there are none).
+    if (!lps.length) return ledger === 'xahau' ? '' : `<p class="dex-muted">${escapeHtml(t('acct.noPools'))}</p>`;
     resolveLpPools(lps);
     const rows = lps.map((line) => {
       const acct = line.issuer ?? '';
@@ -2393,11 +2855,19 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       .join(' ');
     let section = '';
     if (acctTab === 'tokens') {
-      section = `${addLine ? `<p>${addLine}</p>` : ''}${holdingsTable()}`;
+      const defiSection = ledger === 'xahau'
+        ? renderXahauDefiPortfolioHtml(xahauDefiSnap && xahauDefiSnap.userAccount === addr ? xahauDefiSnap : null, xahauDefiUi.loading)
+        : '';
+      section = `${addLine ? `<p>${addLine}</p>` : ''}${defiSection}${holdingsTable()}`;
     } else if (acctTab === 'pnl') {
       section = '<div id="acct-pnl-slot"></div>';
     } else if (acctTab === 'pools') {
-      section = accountPoolsHtml();
+      // Xahau: Protocol X positions (XXX DAO staking, Balance Reward, ELP/XLP/RLP, LXH/LEV) are HookState or
+      // plain IOU receipts, not XRPL AMM LP tokens, so the XRPL LP list alone would say "no LP tokens".
+      const xahauDefiPools = ledger === 'xahau'
+        ? renderXahauDefiPortfolioHtml(xahauDefiSnap && xahauDefiSnap.userAccount === addr ? xahauDefiSnap : null, xahauDefiUi.loading)
+        : '';
+      section = xahauDefiPools + accountPoolsHtml();
     } else if (acctTab === 'orders') {
       section = `<div data-dex-offers>${ordersSection()}</div>`;
     } else {
@@ -2526,6 +2996,50 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     await historyFlight;
   }
 
+  function renderBookPane(): void {
+    if (!bookPane) return;
+    const scroll = bookPane.scrollTop;
+    bookPane.innerHTML = bookHtml();
+    bookPane.scrollTop = scroll;
+    paintBook();
+    drawDepthIn(bookPane);
+    hydrateAssetIcons(bookPane);
+  }
+
+  function paintChartViewSwitch(): void {
+    if (!viewSwitch) return;
+    viewSwitch.querySelectorAll<HTMLButtonElement>('[data-chart-view]').forEach((b) => {
+      const on = (b.dataset.chartView === 'book') === bookView;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.textContent = b.dataset.chartView === 'book' ? t('dex.tabBook') : t('nav.chart');
+    });
+    viewSwitch.setAttribute('aria-label', t('nav.chart') + ' / ' + t('dex.tabBook'));
+  }
+
+  function setBookView(on: boolean): void {
+    if (!bookPane) return;
+    bookView = on;
+    try {
+      localStorage.setItem(CHART_VIEW_KEY, on ? 'book' : 'chart');
+    } catch {
+      /* ignore */
+    }
+    document.documentElement.classList.toggle('chart-book-on', on);
+    bookPane.hidden = !on;
+    paintChartViewSwitch();
+    if (on) {
+      renderBookPane();
+      void loadBook();
+    } else {
+      // Chart returns from display:none: let autoSize re-measure, then refresh drawings and indicator labels.
+      window.dispatchEvent(new Event('resize'));
+      requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+    }
+  }
+
   function render(): void {
     const keepScroll = tab === 'account' ? body.scrollTop : 0;
     paintStatic();
@@ -2546,7 +3060,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const refocus = prev instanceof HTMLInputElement && body.contains(prev) && prev.form && prev.name
       ? { form: prev.form.dataset.dexForm ?? '', name: prev.name, start: prev.selectionStart, end: prev.selectionEnd }
       : null;
-    body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('form [name]').forEach((el) => kept.set(`${el.form?.dataset.dexForm}:${el.name}`, el.value));
+    body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('form [name]').forEach((el) => kept.set(`${el.form?.dataset.dexForm ?? el.form?.dataset.xdefiForm}:${el.name}`, el.value));
     body.innerHTML = html;
     if (tab === 'account') body.scrollTop = keepScroll;
     body.querySelectorAll<HTMLInputElement | HTMLSelectElement>('form [name]').forEach((el) => {
@@ -2555,7 +3069,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (samePair && el.name === 'price' && el.form?.dataset.dexForm === 'trade' && !priceTouched) return;
       // Trade token selects follow the pair and Buy/Sell side, not the previous DOM value (restoring it undid a side swap).
       if (el.form?.dataset.dexForm === 'trade' && (el.name === 'trade-pay' || el.name === 'trade-receive')) return;
-      const v = kept.get(`${el.form?.dataset.dexForm}:${el.name}`);
+      const v = kept.get(`${el.form?.dataset.dexForm ?? el.form?.dataset.xdefiForm}:${el.name}`);
       if (v !== undefined && v !== '') el.value = v;
     });
     if (refocus && document.activeElement !== prev) {
@@ -2587,6 +3101,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
     }
     parkPnl(tab === 'account' && acctTab === 'pnl' ? body.querySelector<HTMLElement>('#acct-pnl-slot') : null);
+    if (tab === 'amm' && ledger === 'xahau') revealXahauDefiNote();
   }
 
   function limitRoles(form: HTMLFormElement): { amountEl: HTMLInputElement | null; totalEl: HTMLInputElement | null; priceEl: HTMLInputElement | null } {
@@ -2681,35 +3196,51 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const unit = side === 'buy' ? (book ? spread(book).ask : null) : (book ? spread(book).bid : null);
     const price = unit;
     const active = document.activeElement;
-    if (price && price > 0 && payEl && recvEl) {
+    ensureQuoteAmm();
+    const pool = quoteAmm();
+    const poolOrNull = pool === undefined ? null : pool;
+    if (payEl && recvEl && ((price && price > 0) || poolOrNull)) {
       if (active === recvEl) {
         const got = num(recvEl);
-        const back = side === 'sell' ? got / price : got * price;
+        const depth = got > 0 ? quoteHybridIn(book, side, got, poolOrNull) : null;
+        const back = depth ? depth.amountIn : price && price > 0 ? (side === 'sell' ? got / price : got * price) : NaN;
         payEl.value = got > 0 && Number.isFinite(back) && back > 0 ? formatAmountInput(back, 8) : '';
       } else {
         // Typing in Pay, or a tap on the balance button, both drive Receive from Pay.
-        const got = side === 'sell' ? pay * price : pay / price;
+        const depth = pay > 0 ? quoteHybrid(book, side, pay, poolOrNull) : null;
+        const got = depth ? depth.amountOut : price && price > 0 ? (side === 'sell' ? pay * price : pay / price) : NaN;
         recvEl.value = pay > 0 && Number.isFinite(got) && got > 0 ? formatAmountInput(got, 8) : '';
       }
     }
     const payNow = num(payEl);
     paintSpendNote(form, side === 'buy' ? quote : base);
-    const size = side === 'sell' ? payNow : price && price > 0 ? payNow / price : NaN;
+    const depthTrade = payNow > 0 ? quoteHybrid(book, side, payNow, poolOrNull) : null;
+    // Empty book with an AMM pool: the hybrid quote still has a value, so the estimate line is painted.
+    const size = side === 'sell' ? payNow : price && price > 0 ? payNow / price : depthTrade && depthTrade.amountOut > 0 ? depthTrade.amountOut : NaN;
     const sum = form.querySelector<HTMLElement>('[data-trade-sum]');
     if (sum) {
       const market = side === 'buy' ? (book ? spread(book).ask : null) : (book ? spread(book).bid : null);
       const rows: string[] = [];
       const line = (label: string, value: string) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
       if (price && price > 0) rows.push(line(t('dex.rate'), `1 ${code(base)} = ${fmt(price, 8)} ${code(quote)}`));
-      if (market && market > 0 && price && price > 0) rows.push(line(t('dex.impact'), `${priceImpactPct(market, price).toFixed(2)}%`));
+      if (depthTrade && depthTrade.outPerIn > 0 && market && market > 0) rows.push(line(t('dex.impact'), priceImpactPct(market, side === 'sell' ? depthTrade.outPerIn : 1 / depthTrade.outPerIn).toFixed(2) + '%'));
+      else if (market && market > 0 && price && price > 0) rows.push(line(t('dex.impact'), `${priceImpactPct(market, price).toFixed(2)}%`));
       const recvNow = num(recvEl);
       const min = minimumReceived(recvNow, swapSlipPct(form));
       const recvAsset = side === 'buy' ? base : quote;
+      if (depthTrade && depthTrade.partial && active !== recvEl) rows.push(line(t('dex.lowLiquidity'), t('dex.partial', { n: fmt(depthTrade.filledIn) + ' ' + (side === 'buy' ? code(quote) : code(base)) })));
       rows.push(line(t('dex.minReceived'), min > 0 ? `${fmt(min)} ${code(recvAsset)}` : '—'));
       sum.innerHTML = rows.join('');
     }
     paintSwapSlip(form);
     if (!(size > 0) || !out) return;
+    if (depthTrade && depthTrade.amountOut > 0) {
+      const quoteAmt = side === 'sell' ? depthTrade.amountOut : depthTrade.filledIn;
+      const baseAmt = side === 'sell' ? depthTrade.filledIn : depthTrade.amountOut;
+      out.textContent = '≈ ' + fmt(quoteAmt) + ' ' + code(quote) + ' · ' + t('dex.avgPrice') + ' ' + fmt(baseAmt > 0 ? quoteAmt / baseAmt : NaN)
+        + (depthTrade.partial ? ' · ' + t('dex.partial', { n: fmt(depthTrade.filledIn) }) : '');
+      return;
+    }
     const fill = book ? estimateFill(book, side, size) : null;
     out.textContent = fill
       ? `≈ ${fmt(fill.cost)} ${code(quote)} · ${t('dex.avgPrice')} ${fmt(fill.avgPrice)}${fill.partial ? ` · ${t('dex.partial', { n: fmt(fill.filled) })}` : ''}`
@@ -2926,8 +3457,14 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (!(size > 0)) return false;
       const warn: string[] = [];
       if (orderType === 'market' && book) {
-        const fill = estimateFill(book, side, size);
-        if (fill?.partial) warn.push(t('dex.partial', { n: fmt(fill.filled) }));
+        const poolNow = quoteAmm();
+        const depthNow = quoteHybrid(book, side, pay, poolNow === undefined ? null : poolNow);
+        if (depthNow) {
+          if (depthNow.partial) warn.push(t('dex.partial', { n: fmt(depthNow.filledIn) }));
+        } else {
+          const fill = estimateFill(book, side, size);
+          if (fill?.partial) warn.push(t('dex.partial', { n: fmt(fill.filled) }));
+        }
       }
       try {
         const tx = buildOffer({ ledger, account: addr, side, base, quote, size, price, type: orderType });
@@ -2990,7 +3527,26 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const liveNow = current();
     const fromNow0 = assetFromKey(liveNow.querySelector<HTMLSelectElement>('[name="from"]')!.value);
     const toNow0 = assetFromKey(liveNow.querySelector<HTMLSelectElement>('[name="to"]')!.value);
-    if (!gotBook || bookUnitPrice(fromNow0, toNow0) == null) {
+    const payCheck = num(liveNow.querySelector('[name="pay"]'));
+    let ammMode = false;
+    let xRoute0: ReturnType<typeof resolveXahauSwapRoute> = null;
+    if (ledger === 'xahau') {
+      const match0 = findProtocolXAmmPoolForPair(fromNow0, toNow0);
+      if (match0 && !xahauDefiSnap) await loadXahauDefi();
+      xRoute0 = resolveXahauSwapRoute(fromNow0, toNow0, payCheck, slipFraction(liveNow));
+      ammMode = Boolean(xRoute0 && xRoute0.active === 'amm');
+    }
+    const swapM0 = swapMarketOf(fromNow0, toNow0);
+    const offChart0 = Boolean(swapM0 && !swapMarketIsChart(swapM0));
+    if (offChart0 && swapM0) {
+      const id0 = marketId(ledger, swapM0);
+      if (!swapBookCache.has(id0)) {
+        const b0 = await fetchOrderBook(ledger, swapM0.base, swapM0.quote, 60, true).catch(() => null);
+        swapBookCache.set(id0, { at: Date.now(), book: b0 });
+      }
+    }
+    const touch0 = offChart0 ? swapTouch(fromNow0, toNow0) : bookUnitPrice(fromNow0, toNow0);
+    if (!ammMode && (offChart0 ? touch0 == null : !gotBook || touch0 == null)) {
       blockUnsigned(t('dex.quoteTimeout'));
       return;
     }
@@ -3014,36 +3570,90 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const pay = num(live.querySelector('[name="pay"]'));
       const receive = num(live.querySelector('[name="receive"]'));
       const slip = slipFraction(live);
-      if (swapRiskBlocked(live)) {
+      if (swapRiskBlocked(live) || assetKey(fromNow) === assetKey(toNow)) {
         signNote = escapeHtml(t('dex.badSwap'));
         render();
         return false;
       }
-      if (assetKey(fromNow) === assetKey(toNow)) {
-        signNote = escapeHtml(t('dex.badSwap'));
-        render();
-        return false;
+      if (ammMode && xRoute0) {
+        if (!(pay > 0)) {
+          signNote = escapeHtml(t('dex.badSwap'));
+          render();
+          return false;
+        }
+        const poolState = xRoute0.poolView?.state;
+        const q = poolState ? quoteProtocolXAmmSwap(poolState, xRoute0.match.direction, pay, slip) : null;
+        if (!q || !(q.amountOut > 0)) {
+          blockUnsigned(t('dex.quoteTimeout'));
+          return false;
+        }
+        try {
+          const tx = buildXahauAmmSwapTx({
+            account: addr,
+            pool: xRoute0.match.pool,
+            direction: xRoute0.match.direction,
+            amountIn: pay,
+            minOut: q.minOut,
+          });
+          setPreview(
+            tx,
+            [
+              t('dex.tabSwap') + ' · ' + t('xdefi.routeAmm') + ' (' + xRoute0.match.pool.lpCode + ')',
+              t('dex.youPay') + ': ' + fmt(pay, 6) + ' ' + code(fromNow),
+              t('dex.youReceive') + ': ≈ ' + fmt(q.amountOut, 6) + ' ' + code(toNow),
+              t('dex.minReceived') + ': ' + fmt(q.minOut, 6) + ' ' + code(toNow),
+              t('xdefi.swapAmmNote'),
+              t('xapp.oneSign'),
+            ],
+            [],
+            'market',
+            [toNow, fromNow],
+            '',
+            [
+              t('dex.tabSwap') + ' · ' + t('xdefi.routeAmm') + ' (' + xRoute0.match.pool.lpCode + ')',
+              t('dex.youPay') + ': ' + fmt(pay, 6) + ' ' + code(fromNow),
+              t('dex.youReceive') + ': ≈ ' + fmt(q.amountOut, 6) + ' ' + code(toNow),
+              t('dex.minReceived') + ': ' + fmt(q.minOut, 6) + ' ' + code(toNow),
+              t('dex.slippage') + ': ' + fmt(slip * 100, 2) + '%',
+              t('xdefi.swapAmmNote'),
+            ],
+          );
+          return true;
+        } catch (err) {
+          signNote = escapeHtml(err instanceof Error ? err.message : String(err));
+          render();
+          return false;
+        }
       }
-      const unit = bookUnitPrice(fromNow, toNow);
-      const payingBase = assetKey(fromNow) === assetKey(base) && assetKey(toNow) === assetKey(quote);
+      const swapM = swapMarketOf(fromNow, toNow);
+      const offChart = Boolean(swapM && !swapMarketIsChart(swapM));
+      const unit = offChart ? swapTouch(fromNow, toNow) : bookUnitPrice(fromNow, toNow);
+      const payingBase = swapM ? swapM.payingBase : assetKey(fromNow) === assetKey(base) && assetKey(toNow) === assetKey(quote);
+      const offerBase = swapM ? swapM.base : base;
+      const offerQuote = swapM ? swapM.quote : quote;
+      const offerBook = swapMarketBook(swapM);
       if (!(unit != null && unit > 0)) return false;
       const offerSide: 'buy' | 'sell' = payingBase ? 'sell' : 'buy';
       const implied = pay > 0 && receive > 0 ? (payingBase ? receive / pay : pay / receive) : unit;
-      const size = payingBase ? (pay > 0 ? pay : receive / unit) : receive > 0 ? receive : pay / unit;
+      // Buy: size the offer from the quote amount paid, so a better AMM quote never raises the max spend.
+      const size = payingBase ? (pay > 0 ? pay : receive / unit) : pay > 0 ? pay / unit : receive > 0 ? receive : pay / unit;
       if (!(size > 0)) return false;
       try {
         const price = protectivePrice(offerSide, unit, slip, swapOrder, swapOrder === 'limit' ? implied : undefined);
-        const fill = book ? estimateFill(book, offerSide, size) : null;
-        const impact = priceImpactPct(unit, fill?.avgPrice && fill.avgPrice > 0 ? fill.avgPrice : unit);
+        const fill = offerBook ? estimateFill(offerBook, offerSide, size) : null;
+        const depthSwap = hybridOut(fromNow, toNow, pay);
+        const impact = depthSwap && depthSwap.outPerIn > 0
+          ? priceImpactPct(unit, payingBase ? depthSwap.outPerIn : 1 / depthSwap.outPerIn)
+          : priceImpactPct(unit, fill?.avgPrice && fill.avgPrice > 0 ? fill.avgPrice : unit);
         const gotNow = receive > 0 ? receive : payingBase ? pay * unit : unit > 0 ? pay / unit : NaN;
         const expected = unit;
-        const tx = swapOffer({ ledger, account: addr, side: offerSide, base, quote, size, price, type: swapOrder });
+        const tx = swapOffer({ ledger, account: addr, side: offerSide, base: offerBase, quote: offerQuote, size, price, type: swapOrder });
         setPreview(
           tx,
           swapPreviewLines({
-            pair: code(quote) === 'XRP' || code(quote) === 'XAH' ? code(base) : `${code(base)}/${code(quote)}`,
-            amount: `${fmt(size)} ${code(base)}`,
-            rate: `${fmt(expected, 8)} ${code(quote)}`,
+            pair: code(offerQuote) === 'XRP' || code(offerQuote) === 'XAH' ? code(offerBase) : `${code(offerBase)}/${code(offerQuote)}`,
+            amount: `${fmt(size)} ${code(offerBase)}`,
+            rate: `${fmt(expected, 8)} ${code(offerQuote)}`,
             priceImpactPct: impact,
             slippagePct: Math.round(slip * 1000) / 10,
           }).concat(t('xapp.oneSign')),
@@ -3552,6 +4162,18 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       void loadOffersAndHistory();
       void loadHoldings(addr);
     }
+    if (ledger === 'xahau' && (tab === 'swap' || tab === 'account' || showAccount)) {
+      const defiAddr = CLASSIC_ADDRESS_RE.test(addr) ? addr : (walletSession().address ?? null);
+      void loadXahauDefi(false, defiAddr).then(() => {
+        if (ledger !== 'xahau') return;
+        if (tab === 'swap') {
+          const f = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
+          if (f) paintSwapQuote(f);
+        } else if ((tab === 'account' || showAccount) && !formFieldFocused()) {
+          render();
+        }
+      });
+    }
     if (tab === 'account') render();
     if (tab === 'amm') {
       await loadAmm();
@@ -3703,7 +4325,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       rememberDexTab(tab);
       invalidatePreview();
       render();
-      if (tab === 'book' || tab === 'trade' || tab === 'swap') void loadBook();
+      if (tab === 'book' || tab === 'trade' || tab === 'swap' || bookView) void loadBook();
       if (tab === 'account' || tab === 'swap' || tab === 'trade') void refreshAccount();
       if (tab === 'amm') {
         void loadAmm().then(render);
@@ -3743,6 +4365,97 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           else updateEstimate();
         }
       }
+      return;
+    }
+        const routePick = el.closest<HTMLElement>('[data-xahau-route-pick]');
+    if (routePick?.dataset.xahauRoutePick) {
+      xahauSwapRoute = routePick.dataset.xahauRoutePick as 'book' | 'amm';
+      const form = routePick.closest<HTMLFormElement>('[data-dex-form="swap"]');
+      if (form) paintSwapQuote(form);
+      invalidatePreview();
+      return;
+    }
+    if (el.closest('[data-xdefi-open-tab]')) {
+      tab = 'amm';
+      rememberDexTab(tab);
+      invalidatePreview();
+      render();
+      void loadAmm().then(render);
+      return;
+    }
+const xdefiSub = el.closest<HTMLButtonElement>('[data-xdefi-sub]');
+    if (xdefiSub?.dataset.xdefiSub) {
+      const next = xdefiSub.dataset.xdefiSub as XahauDefiSubTab;
+      if (next === 'staking' || next === 'pools' || next === 'lending') {
+        xahauDefiUi.subTab = next;
+        xahauDefiUi.note = ''; xahauDefiUi.noteFor = ''; clearXahauDefiConfirm();
+        render();
+      }
+      return;
+    }
+    const xdefiPool = el.closest<HTMLButtonElement>('[data-xdefi-pool]');
+    if (xdefiPool?.dataset.xdefiPool) {
+      const pid = xdefiPool.dataset.xdefiPool;
+      if (pid === 'elp' || pid === 'xlp' || pid === 'rlp') {
+        xahauDefiUi.selectedPoolId = pid;
+        xahauDefiUi.note = ''; xahauDefiUi.noteFor = ''; clearXahauDefiConfirm();
+        render();
+      }
+      return;
+    }
+    const xdefiPoolMode = el.closest<HTMLButtonElement>('[data-xdefi-pool-mode]');
+    if (xdefiPoolMode?.dataset.xdefiPoolMode === 'add' || xdefiPoolMode?.dataset.xdefiPoolMode === 'rem') {
+      xahauDefiUi.poolMode = xdefiPoolMode.dataset.xdefiPoolMode;
+      xahauDefiUi.note = ''; xahauDefiUi.noteFor = ''; clearXahauDefiConfirm();
+      render();
+      return;
+    }
+    const xdefiLend = el.closest<HTMLButtonElement>('[data-xdefi-lend]');
+    if (xdefiLend?.dataset.xdefiLend === 'lxh' || xdefiLend?.dataset.xdefiLend === 'lev') {
+      xahauDefiUi.selectedLendingId = xdefiLend.dataset.xdefiLend;
+      xahauDefiUi.note = ''; xahauDefiUi.noteFor = ''; clearXahauDefiConfirm();
+      render();
+      return;
+    }
+    const xdefiFill = el.closest<HTMLButtonElement>('[data-xdefi-fill]');
+    if (xdefiFill?.dataset.xdefiFill) {
+      const form = xdefiFill.closest<HTMLFormElement>('form');
+      const card = xdefiFill.closest<HTMLElement>('.xdefi-amount');
+      const input = card?.querySelector<HTMLInputElement>('input') ?? form?.querySelector<HTMLInputElement>('input[type="text"]');
+      if (input) {
+        input.value = xdefiFill.dataset.xdefiFill;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
+    const xdefiAct = el.closest<HTMLButtonElement>('[data-xdefi-action]');
+    if (xdefiAct?.dataset.xdefiAction) {
+      const act = xdefiAct.dataset.xdefiAction;
+      const noteFor = act === 'dao-profc' || act === 'dao-rvnc' ? 'dao-claims' : 'claim-reward';
+      const addr = accountAddressForTx();
+      if (!CLASSIC_ADDRESS_RE.test(addr)) {
+        setXahauDefiNote(escapeHtml(t('dex.needAddress')), noteFor);
+        render();
+        return;
+      }
+      const brStatus = xahauDefiSnap && xahauDefiSnap.userAccount === addr ? xahauDefiSnap.balanceReward?.status : undefined;
+      if (act === 'claim-reward') askXahauDefiConfirm(buildClaimRewardTx(addr, 'claim'), noteFor, t(brStatus === 'inactive' ? 'xdefi.cfOptIn' : 'xdefi.cfClaim'));
+      else if (act === 'claim-optout') askXahauDefiConfirm(buildClaimRewardTx(addr, 'optOut'), noteFor, t('xdefi.cfOptOut'));
+      else if (act === 'dao-profc') askXahauDefiConfirm(buildDaoProfitClaimTx(addr), noteFor, t('xdefi.cfProfc'));
+      else if (act === 'dao-rvnc') askXahauDefiConfirm(buildDaoRvnClaimTx(addr), noteFor, t('xdefi.cfRvnc'));
+      return;
+    }
+    const xdefiConfirmSign = el.closest<HTMLButtonElement>('[data-xdefi-confirm-sign]');
+    if (xdefiConfirmSign) {
+      const pending = xahauDefiPendingTx;
+      clearXahauDefiConfirm();
+      if (pending) void signXahauDefiTx(pending.tx, pending.target);
+      else render();
+      return;
+    }
+    if (el.closest<HTMLButtonElement>('[data-xdefi-confirm-cancel]')) {
+      clearXahauDefiConfirm();
+      render();
       return;
     }
     const ammSideBtn = el.closest<HTMLButtonElement>('[data-amm-side]');
@@ -3955,6 +4668,26 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       normalizeDecimalInput(target);
       paintAmmLive(form);
     }
+    if (form && form.dataset.xdefiForm === 'amm-add' && target instanceof HTMLInputElement && target.dataset.xdefiPair) {
+      normalizeDecimalInput(target);
+      const ratio = Number(form.dataset.iouPerXah);
+      const val = num(target);
+      if (Number.isFinite(ratio) && ratio > 0 && Number.isFinite(val) && val > 0) {
+        if (target.dataset.xdefiPair === 'xah') {
+          const iouEl = form.querySelector<HTMLInputElement>('[name="iou"]');
+          if (iouEl) iouEl.value = formatAmountInput(val * ratio, 6);
+        } else {
+          const xahEl = form.querySelector<HTMLInputElement>('[name="xah"]');
+          if (xahEl) xahEl.value = formatAmountInput(val / ratio, 6);
+        }
+      }
+      updateXahauDefiYield(form, xahauDefiSnap);
+      return;
+    }
+    if (form && form.dataset.xdefiForm && target instanceof HTMLInputElement) {
+      normalizeDecimalInput(target);
+      updateXahauDefiYield(form, xahauDefiSnap);
+    }
     if (kind && kind !== 'watch' && (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) invalidatePreview();
   });
 
@@ -4009,6 +4742,48 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (kind === 'trade' || kind === 'swap') void runMainSign(kind, form);
     else if (kind === 'amm-deposit') previewDeposit(form);
     else if (kind === 'amm-withdraw') previewWithdraw(form);
+    else if (form.dataset.xdefiForm) {
+      const xk = form.dataset.xdefiForm;
+      const addr = accountAddressForTx();
+      if (!CLASSIC_ADDRESS_RE.test(addr)) {
+        setXahauDefiNote(escapeHtml(t('dex.needAddress')), xk);
+        render();
+        return;
+      }
+      try {
+        if (xk === 'dao-stake') {
+          const amt = num(form.querySelector<HTMLInputElement>('[name="amount"]')!);
+          if (!(amt > 0)) { setXahauDefiNote('Podaj poprawną kwotę XXX.', xk); render(); return; }
+          askXahauDefiConfirm(buildDaoStakeTx(addr, amt), xk, t('xdefi.cfStake', { a: xdefiAmt(amt) }));
+        } else if (xk === 'dao-unstake') {
+          const amt = num(form.querySelector<HTMLInputElement>('[name="amount"]')!);
+          if (!(amt > 0)) { setXahauDefiNote('Podaj poprawną kwotę XXX.', xk); render(); return; }
+          askXahauDefiConfirm(buildDaoUnstakeTx(addr, amt), xk, t('xdefi.cfUnstake', { a: xdefiAmt(amt) }));
+        } else if (xk === 'amm-add') {
+          const pool = PROTOCOL_X_AMM_POOLS.find((p) => p.id === form.dataset.poolId);
+          const xahAmt = num(form.querySelector<HTMLInputElement>('[name="xah"]')!);
+          const iouAmt = num(form.querySelector<HTMLInputElement>('[name="iou"]')!);
+          if (!pool || !(xahAmt > 0) || !(iouAmt > 0)) { setXahauDefiNote('Podaj kwotę XAH i tokena.', xk); render(); return; }
+          askXahauDefiConfirm(buildProtocolXAmmAddTx(addr, pool, xahAmt, iouAmt), xk, t('xdefi.cfAmmAdd', { a: xdefiAmt(xahAmt), b: xdefiAmt(iouAmt), t: pool.iouCode, lp: pool.lpCode }));
+        } else if (xk === 'amm-rem') {
+          const pool = PROTOCOL_X_AMM_POOLS.find((p) => p.id === form.dataset.poolId);
+          const lpAmt = num(form.querySelector<HTMLInputElement>('[name="lp"]')!);
+          if (!pool || !(lpAmt > 0)) { setXahauDefiNote('Podaj poprawną kwotę LP.', xk); render(); return; }
+          askXahauDefiConfirm(buildProtocolXAmmRemoveTx(addr, pool, lpAmt), xk, t('xdefi.cfAmmRem', { a: xdefiAmt(lpAmt), lp: pool.lpCode }));
+        } else if (xk === 'lend-dep' || xk === 'lend-burn' || xk === 'lend-wit') {
+          const pool = PROTOCOL_X_LENDING_POOLS.find((p) => p.id === form.dataset.lendId);
+          const amt = num(form.querySelector<HTMLInputElement>('[name="amount"]')!);
+          if (!pool || !(amt > 0)) { setXahauDefiNote('Podaj poprawną kwotę.', xk); render(); return; }
+          if (xk === 'lend-dep') askXahauDefiConfirm(buildLendingDepositTx(addr, pool, amt), xk, t('xdefi.cfLendDep', { a: xdefiAmt(amt), t: pool.assetCode, lp: pool.lpCode }));
+          else if (xk === 'lend-burn') askXahauDefiConfirm(buildLendingBurnTx(addr, pool, amt), xk, t('xdefi.cfLendBurn', { a: xdefiAmt(amt), lp: pool.lpCode }));
+          else askXahauDefiConfirm(buildLendingWithdrawTx(addr, pool, amt), xk, t('xdefi.cfLendWit', { a: xdefiAmt(amt), t: pool.assetCode }));
+        }
+      } catch (err) {
+        setXahauDefiNote(xahauDefiNoteText(err instanceof Error ? err.message : String(err)), xk);
+        render();
+      }
+      return;
+    }
     else if (kind === 'watch') {
       const v = (form.querySelector<HTMLInputElement>('[name="addr"]')?.value ?? '').trim();
       if (v && !CLASSIC_ADDRESS_RE.test(v)) {
@@ -4107,11 +4882,58 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !visible) return;
-    if (tab === 'book' || tab === 'trade' || tab === 'swap') void loadBook();
+    if (tab === 'book' || tab === 'trade' || tab === 'swap' || bookView) void loadBook();
   });
   onXappLedgerBlock((kind) => showNetNote(kind ? t('xapp.onlyMain') : ''));
   void initXaman();
+  if (viewSwitch && bookPane) {
+    viewSwitch.addEventListener('click', (ev) => {
+      const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-chart-view]');
+      if (!b) return;
+      setBookView(b.dataset.chartView === 'book');
+    });
+    bookPane.addEventListener('click', (ev) => {
+      const row = (ev.target as HTMLElement).closest<HTMLElement>('.dex-lvl[data-price]');
+      if (!row?.dataset.price) return;
+      useBookPrice(Number(row.dataset.price));
+    });
+    document.documentElement.classList.toggle('chart-book-on', bookView);
+    bookPane.hidden = !bookView;
+    paintChartViewSwitch();
+    if (bookView) {
+      renderBookPane();
+      void loadBook();
+    }
+    window.addEventListener('resize', () => {
+      if (bookView && bookPane && !bookPane.hidden) drawDepthIn(bookPane);
+    });
+  }
+
+  /** Book price tap: put it into Trade as a Limit price. On phones / xApp also open the Trade panel. */
+  function useBookPrice(price: number): void {
+    if (!(price > 0) || !Number.isFinite(price)) return;
+    const phone = xappActive() || window.matchMedia('(max-width: 900px)').matches;
+    tab = 'trade';
+    rememberDexTab(tab);
+    orderType = 'limit';
+    priceTouched = true;
+    invalidatePreview();
+    render();
+    const priceEl = body.querySelector<HTMLInputElement>('[data-dex-form="trade"] [name="price"]');
+    if (priceEl) priceEl.value = formatAmountInput(price, 8);
+    if (phone) {
+      if (xappActive()) document.querySelector<HTMLButtonElement>('[data-xapp-tab="trade"], #xapp-tabs [data-tab="trade"]')?.click();
+      else document.querySelector<HTMLButtonElement>('#mobile-nav [data-dock="market"]')?.click();
+      document.querySelector<HTMLButtonElement>('#side-tab-trade')?.click();
+      const again = body.querySelector<HTMLInputElement>('[data-dex-form="trade"] [name="price"]');
+      if (again) again.value = formatAmountInput(price, 8);
+    }
+    void loadBook();
+  }
+
   onLangChange(() => {
+    paintChartViewSwitch();
+    if (bookView) renderBookPane();
     if (visible) render();
   });
 
@@ -4132,7 +4954,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (pair?.id === ref.id) return;
       pair = ref;
       ledger = ref.networkId as LedgerId;
-      if (ledger !== 'xrpl' && tab === 'amm') {
+      if (ledger !== 'xrpl' && ledger !== 'xahau' && tab === 'amm') {
         tab = 'account';
         rememberDexTab(tab);
       }
@@ -4143,6 +4965,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       book = null;
       bookIsLive = false;
       bookErr = '';
+      if (bookView) renderBookPane();
       flags = [];
       invalidatePreview();
       riskAccepted = false;
