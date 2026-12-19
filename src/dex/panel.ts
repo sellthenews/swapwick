@@ -980,8 +980,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       <div class="pay-row"><input name="${name}" inputmode="decimal" autocomplete="off" placeholder="0" />${tokenPill(asset, selectName, choices)}</div>
       ${name === 'pay' ? '<div data-spend-note></div>' : ''}
       ${name === 'pay' && balance != null
-        ? `<button type="button" class="pay-bal pay-bal-btn" data-pay-bal>${escapeHtml(t('dex.balance'))}: ${fmt(balance)}</button>`
-        : `<div class="pay-bal">${escapeHtml(t('dex.balance'))}: ${balance == null ? '—' : fmt(balance)}</div>`}
+        ? `<button type="button" class="pay-bal pay-bal-btn" data-pay-bal data-bal-side="${name}">${escapeHtml(t('dex.balance'))}: ${fmt(balance)}</button>`
+        : `<div class="pay-bal" data-bal-side="${name}">${escapeHtml(t('dex.balance'))}: ${balance == null ? '—' : fmt(balance)}</div>`}
       ${extra}
     </div>`;
   }
@@ -1278,9 +1278,43 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+  /**
+   * Swap: both "Saldo" lines follow the tokens currently chosen in the selects (token change, flip, account refresh).
+   * The "Płacisz" line is a tap-to-fill button while a balance is known, a plain line ("—") when not connected.
+   */
+  function paintSwapBalances(form: HTMLFormElement, from: Asset, to: Asset): void {
+    const label = (b: number | null): string => `${t('dex.balance')}: ${b == null ? '—' : fmt(b)}`;
+    const payEl = form.querySelector<HTMLElement>('[data-bal-side="pay"]');
+    const payBal = balanceOf(from);
+    if (payEl) {
+      const wantButton = payBal != null;
+      let el = payEl;
+      if (wantButton !== (payEl instanceof HTMLButtonElement)) {
+        el = document.createElement(wantButton ? 'button' : 'div');
+        el.dataset.balSide = 'pay';
+        if (wantButton) {
+          (el as HTMLButtonElement).type = 'button';
+          el.className = 'pay-bal pay-bal-btn';
+          el.setAttribute('data-pay-bal', '');
+        } else {
+          el.className = 'pay-bal';
+        }
+        payEl.replaceWith(el);
+      }
+      const text = label(payBal);
+      if (el.textContent !== text) el.textContent = text;
+    }
+    const recvEl = form.querySelector<HTMLElement>('[data-bal-side="receive"]');
+    if (recvEl) {
+      const text = label(balanceOf(to));
+      if (recvEl.textContent !== text) recvEl.textContent = text;
+    }
+  }
+
   function paintSwapQuote(form: HTMLFormElement): void {
     const { from, to } = swapSelection(form);
     paintSwapIcons(form, from, to);
+    paintSwapBalances(form, from, to);
     const payEl = form.querySelector<HTMLInputElement>('[name="pay"]');
     const receiveEl = form.querySelector<HTMLInputElement>('[name="receive"]');
     if (payEl) normalizeDecimalInput(payEl);
