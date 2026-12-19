@@ -1194,7 +1194,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         ${priceCard}
       </div>
       <div class="trade-sum" data-trade-sum></div>
-      <button type="button" class="dex-sign-main" data-sign-main ${gate.blocked || signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
+      <button type="button" class="dex-sign-main" data-sign-main ${signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
       ${custodyNote()}
       ${previewHtml()}
     </form>`;
@@ -1347,7 +1347,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       <div class="trade-sum swap-sum-card" data-swap-sum>
         <div data-dex-fees></div>
       </div>
-      <button type="button" class="dex-sign-main" data-sign-main ${swapRiskBlocked() || gate.blocked || signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
+      <button type="button" class="dex-sign-main" data-sign-main ${swapRiskBlocked() || signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
       ${custodyNote()}
       ${previewHtml()}
     </form>`;
@@ -1924,7 +1924,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         ${ammAssetCard('b', quote, ammAssets !== 'base')}
       </div>
       <p class="amm-note dex-muted">${escapeHtml(t('dex.ammNote'))}${ammAssets === 'both' ? '' : ` ${escapeHtml(t('amm.singleFee'))}`} ${escapeHtml(t('xapp.feeLine'))}</p>
-      <button type="submit" class="dex-sign-main amm-go" data-amm-go ${gate.blocked || signing ? 'disabled' : ''}>${escapeHtml(t('xapp.deposit'))}</button>
+      <button type="submit" class="dex-sign-main amm-go" data-amm-go ${signing ? 'disabled' : ''}>${escapeHtml(t('xapp.deposit'))}</button>
       ${previewHtml()}
     </form>`;
     } else {
@@ -3337,11 +3337,29 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return null;
   }
 
+  /**
+   * No trust line for the token: the main button opens the TrustSet flow instead of doing nothing.
+   * xApp: the trust-line review (token, issuer, reserve) shows first and its Sign in Xaman opens the sign sheet.
+   * Web: the Xaman sign request opens right away, like the Add trust line button.
+   */
+  function openTrustLineFor(missing: Asset): void {
+    const addr = requireAccount();
+    if (!addr || !missing.issuer) return;
+    const networkNote = xappSignBlock();
+    if (networkNote) {
+      preview = null;
+      signNote = escapeHtml(networkNote);
+      render();
+      return;
+    }
+    setPreview(buildTrustSet(ledger, addr, missing, 1e15), [t('dex.addLine', { code: code(missing) }), t('dex.reserveNote'), t('xapp.oneSign')]);
+    if (!xappActive()) void sign();
+  }
+
   async function previewTrade(form: HTMLFormElement): Promise<void> {
     const missing = account ? missingTrust([base, quote]) : null;
     if (missing) {
-      signNote = `<span class="tok-line">${assetIcon(missing)}<span>${escapeHtml(t('dex.noTrust', { code: code(missing) }))}</span></span>`;
-      render();
+      openTrustLineFor(missing);
       return;
     }
     const addr = requireAccount();
@@ -3516,8 +3534,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const to = assetFromKey(form.querySelector<HTMLSelectElement>('[name="to"]')!.value);
     const missing = account ? missingTrust([from, to]) : null;
     if (missing) {
-      signNote = `<span class="tok-line">${assetIcon(missing)}<span>${escapeHtml(t('dex.noTrust', { code: code(missing) }))}</span></span>`;
-      render();
+      openTrustLineFor(missing);
       return;
     }
     const seq = ++reviewSeq;
@@ -3686,6 +3703,12 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function previewDeposit(form: HTMLFormElement): void {
     const addr = requireAccount();
     if (!addr || !amm) return;
+    // No trust line: open the TrustSet flow first. Without the line the token balance is 0, so the amount checks would stop here.
+    const missingLine = missingTrust(ammAssets === 'quote' ? [quote] : ammAssets === 'base' ? [base] : [base, quote]);
+    if (missingLine) {
+      openTrustLineFor(missingLine);
+      return;
+    }
     if (unreadableAmount(form, ['a', 'b'])) {
       signNote = escapeHtml(t('dex.badAmount'));
       render();
@@ -3763,7 +3786,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     preview = { tx, summary: [], warn: [], orderType: 'amm', trust: missingTrust(watch), watch, signLine: '', direct: true };
     signNote = '';
     if (preview.trust) {
-      render();
+      openTrustLineFor(preview.trust);
       return;
     }
     render();
@@ -3777,8 +3800,26 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
 
   async function signTrustLine(): Promise<void> {
     if (signing || !preview?.trust) return;
+    const networkNote = xappSignBlock();
+    if (networkNote) {
+      signNote = escapeHtml(networkNote);
+      render();
+      return;
+    }
     const addr = accountAddressForTx();
-    if (!CLASSIC_ADDRESS_RE.test(addr)) return;
+    if (!CLASSIC_ADDRESS_RE.test(addr)) {
+      signNote = escapeHtml(t('dex.needAddress'));
+      render();
+      return;
+    }
+    if (account?.exists) {
+      const need = nativeNeedXrp({ TransactionType: 'TrustSet', Fee: '12' }) + account.reserveInc;
+      if (spendableNative(account.native, account.reserve) + 1e-9 < need) {
+        signNote = escapeHtml(t('dex.lowReserve', { code: NATIVE[ledger] }));
+        render();
+        return;
+      }
+    }
     const token = preview.trust;
     const gen = signGen;
     signing = true;
@@ -3799,6 +3840,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         }
       }
       if (gen !== signGen) return;
+      signNote = escapeHtml(t('dex.openXaman'));
+      render();
       const res = await signWithWallet(ledger, tx);
       if (!res.signed) {
         if (gen === signGen) signNote = escapeHtml(t('dex.rejected'));
@@ -3841,7 +3884,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       render();
       return;
     }
-    if (preview.trust && account && !hasLine(preview.trust)) return;
+    if (preview.trust && account && !hasLine(preview.trust)) {
+      const missing = preview.trust;
+      if (preview.tx.TransactionType !== 'TrustSet') openTrustLineFor(missing);
+      return;
+    }
     if (preview.orderType !== 'other' && swapRiskBlocked()) return;
     const gen = signGen;
     signing = true;

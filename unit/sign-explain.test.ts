@@ -62,7 +62,7 @@ test('xApp: Add trust line shows the trust-line review first; desktop still sign
   assert.match(card, /data-sign-cancel/);
   // Every sign() call left is either desktop-only or a user tap on a preview button.
   const calls = panel.match(/void sign\(\);/g) ?? [];
-  assert.equal(calls.length, 2, 'desktop trust add, preview Sign button (Trade and Swap now await sign() inside runMainSign)');
+  assert.equal(calls.length, 3, 'desktop trust add, desktop missing-trust main button (openTrustLineFor), preview Sign button (Trade and Swap now await sign() inside runMainSign)');
   assert.equal((panel.match(/await sign\(\);/g) ?? []).length, 3, 'trade, swap, AMM direct');
 });
 
