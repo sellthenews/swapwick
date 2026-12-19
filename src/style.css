@@ -9717,3 +9717,31 @@ html.xapp #ind-active .ind-active-remove {
   min-width: 40px;
   min-height: 40px;
 }
+
+/* Phones: a long indicator label (e.g. Bollinger with three values) stays inside the chart; the text shrinks, the buttons keep their size. */
+@media (max-width: 430px) {
+  #ind-labels .ind-label {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  #ind-labels .ind-label-stack {
+    max-width: calc(100% - 76px);
+  }
+
+  #ind-labels .ind-label-text {
+    flex: 0 0 auto;
+  }
+
+  #ind-labels .ind-value {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #ind-labels .ind-label .ind-ico {
+    flex: 0 0 auto;
+  }
+}
