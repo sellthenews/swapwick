@@ -4825,7 +4825,7 @@ const xdefiSub = el.closest<HTMLButtonElement>('[data-xdefi-sub]');
           const pool = PROTOCOL_X_LENDING_POOLS.find((p) => p.id === form.dataset.lendId);
           const amt = num(form.querySelector<HTMLInputElement>('[name="amount"]')!);
           if (!pool || !(amt > 0)) { setXahauDefiNote('Podaj poprawną kwotę.', xk); render(); return; }
-          if (xk === 'lend-dep') askXahauDefiConfirm(buildLendingDepositTx(addr, pool, amt), xk, t('xdefi.cfLendDep', { a: xdefiAmt(amt), t: pool.assetCode, lp: pool.lpCode }));
+          if (xk === 'lend-dep') askXahauDefiConfirm(buildLendingDepositTx(addr, pool, amt), xk, t(pool.side === 'I' ? 'xdefi.cfLendDepEvr' : 'xdefi.cfLendDep', { a: xdefiAmt(amt), t: pool.assetCode, lp: pool.lpCode }));
           else if (xk === 'lend-burn') askXahauDefiConfirm(buildLendingBurnTx(addr, pool, amt), xk, t('xdefi.cfLendBurn', { a: xdefiAmt(amt), lp: pool.lpCode }));
           else askXahauDefiConfirm(buildLendingWithdrawTx(addr, pool, amt), xk, t('xdefi.cfLendWit', { a: xdefiAmt(amt), t: pool.assetCode }));
         }

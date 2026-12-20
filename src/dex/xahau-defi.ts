@@ -570,24 +570,48 @@ export function buildDaoProfitClaimTx(account: string): TxJson {
   };
 }
 
-/** Protocol X spot Lending deposit (LXH / LEV): Payment with CMD=DEP and SIDE=X|I. */
+/** XAH fee (drops) the EVR Lending hook requires inside the Remit deposit: "DEP fee too low (Remit XAH fee < FEE)". */
+export const EVR_LENDING_DEPOSIT_FEE_DROPS = '1000000';
+
+/**
+ * Protocol X spot Lending deposit (CMD=DEP, SIDE=X|I).
+ * LXH (XAH, side X): Payment of XAH.
+ * LEV (EVR, side I): Remit of EVR plus 1 XAH, the form the EVR pool accepts (a Payment of EVR is rejected by the hook).
+ */
 export function buildLendingDepositTx(
   account: string,
   pool: ProtocolXLendingPoolDef,
   depositAmount: number,
 ): TxJson {
-  const amt = pool.side === 'X'
-    ? toDrops(depositAmount)
-    : {
-        currency: encodeXrplCurrency(pool.assetCode),
-        issuer: pool.assetIssuer!,
-        value: formatValue(depositAmount),
-      };
+  if (pool.side === 'I') {
+    return {
+      TransactionType: 'Remit',
+      Account: account,
+      Destination: pool.poolAccount,
+      Amounts: [
+        {
+          AmountEntry: {
+            Amount: {
+              currency: encodeXrplCurrency(pool.assetCode),
+              issuer: pool.assetIssuer!,
+              value: formatValue(depositAmount),
+            },
+          },
+        },
+        { AmountEntry: { Amount: EVR_LENDING_DEPOSIT_FEE_DROPS } },
+      ],
+      HookParameters: [
+        hookParam('CMD', asciiToHex('DEP')),
+        hookParam('SIDE', asciiToHex(pool.side)),
+      ],
+      NetworkID: XAHAU_NETWORK_ID,
+    };
+  }
   return {
     TransactionType: 'Payment',
     Account: account,
     Destination: pool.poolAccount,
-    Amount: amt,
+    Amount: toDrops(depositAmount),
     HookParameters: [
       hookParam('CMD', asciiToHex('DEP')),
       hookParam('SIDE', asciiToHex(pool.side)),

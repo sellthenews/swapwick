@@ -229,7 +229,15 @@ describe('xahau-defi transaction builders', () => {
     ]);
 
     const depI = buildLendingDepositTx(SAMPLE_ADDR, lev, 114);
-    assert.deepEqual(depI.Amount, { currency: 'EVR', issuer: lev.assetIssuer, value: '114' });
+    // EVR Lending accepts deposits only as Remit of EVR plus 1 XAH (Payment of EVR is hook-rejected).
+    assert.equal(depI.TransactionType, 'Remit');
+    assert.equal(depI.Destination, lev.poolAccount);
+    assert.equal(depI.Amount, undefined);
+    assert.deepEqual(depI.Amounts, [
+      { AmountEntry: { Amount: { currency: 'EVR', issuer: lev.assetIssuer, value: '114' } } },
+      { AmountEntry: { Amount: '1000000' } },
+    ]);
+    assert.equal(depI.NetworkID, 21337);
     assert.deepEqual(depI.HookParameters, [
       { HookParameter: { HookParameterName: '434D44', HookParameterValue: '444550' } },
       { HookParameter: { HookParameterName: '53494445', HookParameterValue: '49' } },

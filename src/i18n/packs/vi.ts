@@ -986,6 +986,7 @@ export const landing: Record<string, string> = {
     "xdefi.cfAmmAdd": "You are about to sign a Remit (ADD) transaction in Xaman to deposit {a} XAH and {b} {t} into the Protocol X AMM pool and receive {lp}.",
     "xdefi.cfAmmRem": "You are about to sign a Payment (REM) transaction in Xaman to return {a} {lp} and withdraw your share of the Protocol X AMM pool.",
     "xdefi.cfLendDep": "You are about to sign a Payment (DEP) transaction in Xaman to supply {a} {t} to Protocol X Lending and receive {lp}.",
+    "xdefi.cfLendDepEvr": "You are about to sign a Remit (DEP) transaction in Xaman to supply {a} {t} to Protocol X Lending and receive {lp}. The EVR pool also takes 1 XAH with this deposit.",
     "xdefi.cfLendBurn": "You are about to sign a Payment (BURN) transaction in Xaman to return {a} {lp} as step 1 of the withdrawal from Protocol X Lending.",
     "xdefi.cfLendWit": "You are about to sign an Invoke (WIT) transaction in Xaman to withdraw {a} {t} from Protocol X Lending (step 2).",
     "xdefi.oracleRef": "Oracle ref. price",
