@@ -1507,3 +1507,228 @@ export async function fetchXahauDefiSnapshot(userAccount: string | null): Promis
     oracle: parseXahauPriceOracle(oracleRes?.account_objects ?? null),
   };
 }
+
+/* ---------------- Held position yield (ELP / LXH / LEV) ---------------- */
+
+export interface YieldPeriods {
+  daily: number;
+  monthly: number;
+  yearly: number;
+}
+
+/** Simple (not compounded) yield of an amount at aprPct per year, split into day / month (1/12) / year. */
+export function yieldPeriods(amount: number, aprPct: number): YieldPeriods {
+  const yearly = amount > 0 && Number.isFinite(amount) && Number.isFinite(aprPct) ? amount * aprPct / 100 : 0;
+  return { daily: yearly / 365, monthly: yearly / 12, yearly };
+}
+
+/** Asset currently supplied by the user in a lending pool: LXH/LEV held x supply index + internal (burned) balance. */
+export function lendingSuppliedAmount(p: Pick<XahauLendingPoolView, 'state' | 'userLpBalance'>): number {
+  const idx = p.state?.supplyIndex ?? 1;
+  return Math.max(0, p.userLpBalance) * idx + Math.max(0, p.state?.userInternalSupplied ?? 0);
+}
+
+export interface AmmSwapInput {
+  /** Close time of the swap ledger, Ripple epoch seconds. */
+  dateSec: number;
+  /** Swap input valued in XAH at the pool price right after the swap. */
+  volumeXah: number;
+}
+
+export interface AccountTxLike {
+  tx?: Record<string, unknown>;
+  tx_json?: Record<string, unknown>;
+  meta?: unknown;
+  ledger_index?: number;
+}
+
+function hookParamText(tx: Record<string, unknown>, name: string): string | null {
+  const list = Array.isArray(tx.HookParameters) ? tx.HookParameters as Array<Record<string, unknown>> : [];
+  const want = asciiToHex(name);
+  for (const item of list) {
+    const hp = (item.HookParameter ?? item) as Record<string, unknown>;
+    if (String(hp.HookParameterName ?? '').toUpperCase() !== want) continue;
+    const v = String(hp.HookParameterValue ?? '');
+    let out = '';
+    for (let i = 0; i + 1 < v.length; i += 2) out += String.fromCharCode(Number.parseInt(v.slice(i, i + 2), 16));
+    return out;
+  }
+  return null;
+}
+
+/**
+ * Protocol X AMM swap from one account_tx entry of the pool account, or null when it is not a successful swap.
+ * A swap is a Payment to the pool with HookParameter CMD=SWAP; its Amount is the input (XAH drops or the IOU).
+ * The pool CFG (0x01) after the swap is used only for the pool price.
+ * Order-book trades that merely touch the pool's trust lines do not carry CMD=SWAP and are ignored.
+ */
+export function parseProtocolXAmmSwap(entry: AccountTxLike, pool: Pick<ProtocolXAmmPoolDef, 'poolAccount' | 'iouCode'>): AmmSwapInput | null {
+  const tx = (entry.tx ?? entry.tx_json) as Record<string, unknown> | undefined;
+  if (!tx || tx.TransactionType !== 'Payment' || tx.Destination !== pool.poolAccount) return null;
+  const meta = entry.meta as { TransactionResult?: string; AffectedNodes?: Array<Record<string, unknown>> } | undefined;
+  if (!meta || meta.TransactionResult !== 'tesSUCCESS') return null;
+  if (hookParamText(tx, 'CMD') !== 'SWAP') return null;
+  const amount = tx.Amount;
+  let code: string;
+  let input: number;
+  if (typeof amount === 'string') {
+    code = 'XAH';
+    input = Number(amount) / 1_000_000;
+  } else if (amount && typeof amount === 'object') {
+    const a = amount as { currency?: string; value?: string };
+    code = String(a.currency ?? '').toUpperCase();
+    input = Number(a.value);
+  } else {
+    return null;
+  }
+  if (!(input > 0) || !Number.isFinite(input)) return null;
+  if (code !== 'XAH' && code !== pool.iouCode.toUpperCase()) return null;
+  let price = 0;
+  for (const node of Array.isArray(meta.AffectedNodes) ? meta.AffectedNodes : []) {
+    const nd = (node.ModifiedNode ?? node.CreatedNode) as { LedgerEntryType?: string; FinalFields?: Record<string, unknown>; NewFields?: Record<string, unknown> } | undefined;
+    if (!nd || nd.LedgerEntryType !== 'HookState') continue;
+    const f = nd.FinalFields ?? nd.NewFields ?? {};
+    if (String(f.HookStateKey ?? '').toUpperCase() !== '01' + '0'.repeat(62)) continue;
+    const data = String(f.HookStateData ?? '').toUpperCase();
+    if (data.length < 32) continue;
+    const rx = Number(parseBigEndianU64(data, 0));
+    const ri = Number(parseBigEndianU64(data, 8));
+    if (ri > 0) price = rx / ri;
+  }
+  if (code !== 'XAH' && !(price > 0)) return null;
+  const dateSec = Number(tx.date);
+  if (!Number.isFinite(dateSec)) return null;
+  return { dateSec, volumeXah: code === 'XAH' ? input : input * price };
+}
+
+export interface AmmSwapFeeApr {
+  windowDays: number;
+  swaps: number;
+  volumeXah: number;
+  /** Fees that stay in the pool for LP holders = volume x fee x (1 - DAO share). */
+  lpFeesXah: number;
+  aprPct: number;
+}
+
+export const ELP_FEE_APR_WINDOW_DAYS = 30;
+export const ELP_FEE_APR_MIN_DAYS = 3;
+
+/**
+ * Fee APR of a Protocol X AMM pool from its actual swaps (not from the CFG cumFees counters, which also
+ * jump on deposits and other events and would overstate the fees).
+ */
+export function computeAmmSwapFeeApr(
+  swaps: readonly AmmSwapInput[],
+  nowSec: number,
+  windowDays: number,
+  lpFeeBps: number,
+  tvlXah: number,
+): AmmSwapFeeApr | null {
+  if (!(windowDays >= ELP_FEE_APR_MIN_DAYS) || !(tvlXah > 0) || !(lpFeeBps > 0)) return null;
+  const from = nowSec - windowDays * 86_400;
+  let volumeXah = 0;
+  let count = 0;
+  for (const s of swaps) {
+    if (s.dateSec < from || s.dateSec > nowSec + 60 || !(s.volumeXah > 0)) continue;
+    volumeXah += s.volumeXah;
+    count++;
+  }
+  const lpFeesXah = volumeXah * lpFeeBps / 10_000;
+  return { windowDays, swaps: count, volumeXah, lpFeesXah, aprPct: lpFeesXah / tvlXah * (365 / windowDays) * 100 };
+}
+
+export type ElpFeeYield =
+  | { status: 'loading' }
+  | { status: 'ready'; apr: AmmSwapFeeApr }
+  | { status: 'unavailable' };
+
+let elpFeeYieldCache: { at: number; value: ElpFeeYield } | null = null;
+let elpFeeYieldFlight: Promise<ElpFeeYield> | null = null;
+const ELP_FEE_YIELD_TTL_MS = 30 * 60_000;
+
+export function cachedElpFeeYield(): ElpFeeYield {
+  if (elpFeeYieldCache && (elpFeeYieldCache.value.status !== 'unavailable' || Date.now() - elpFeeYieldCache.at < 5 * 60_000)) {
+    if (elpFeeYieldCache.value.status !== 'ready' || Date.now() - elpFeeYieldCache.at < ELP_FEE_YIELD_TTL_MS) return elpFeeYieldCache.value;
+  }
+  return { status: 'loading' };
+}
+
+async function accountTxPage(params: Record<string, unknown>): Promise<{ transactions?: AccountTxLike[]; marker?: unknown }> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      return await xahauDirectRpc<{ transactions?: AccountTxLike[]; marker?: unknown }>('account_tx', params);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/tooBusy|slowDown|rate|429|503/i.test(msg) || attempt === 5) throw err;
+      await new Promise((r) => setTimeout(r, 1_200 * (attempt + 1)));
+    }
+  }
+  throw new Error('account_tx unavailable');
+}
+
+/**
+ * Reads the ELP pool's own transactions back to ELP_FEE_APR_WINDOW_DAYS (about 25 pages of 200) and
+ * estimates the LP fee APR from the swaps in that window. Cached for 30 minutes. Read-only.
+ */
+export function loadElpFeeYield(pool: XahauAmmPoolView | null | undefined, currentLedger: number, ledgerCloseTime: number): Promise<ElpFeeYield> {
+  const cached = elpFeeYieldCache;
+  if (cached && cachedElpFeeYield().status !== 'loading') return Promise.resolve(cached.value);
+  if (elpFeeYieldFlight) return elpFeeYieldFlight;
+  elpFeeYieldFlight = (async (): Promise<ElpFeeYield> => {
+    let value: ElpFeeYield = { status: 'unavailable' };
+    try {
+      const st = pool?.state;
+      if (!pool || !st || !(currentLedger > 0)) throw new Error('no pool state');
+      const windowDays = ELP_FEE_APR_WINDOW_DAYS;
+      const perDayLedgers = 86_400 / XAHAU_AVG_LEDGER_SEC;
+      const minLedger = currentLedger - Math.round((windowDays + 0.5) * perDayLedgers);
+      const swaps: AmmSwapInput[] = [];
+      let marker: unknown;
+      let oldestLedger = currentLedger;
+      let reachedStart = false;
+      let exhausted = false;
+      const seen = new Set<string>();
+      for (let page = 0; page < 80; page++) {
+        const params: Record<string, unknown> = {
+          account: pool.def.poolAccount,
+          ledger_index_min: minLedger,
+          ledger_index_max: -1,
+          limit: 200,
+          forward: false,
+        };
+        if (marker != null) params.marker = marker;
+        const res = await accountTxPage(params);
+        const list = Array.isArray(res.transactions) ? res.transactions : [];
+        for (const entry of list) {
+          const s = parseProtocolXAmmSwap(entry, pool.def);
+          if (s) swaps.push(s);
+          const tx = (entry.tx ?? entry.tx_json) as Record<string, unknown> | undefined;
+          const led = Number(tx?.ledger_index ?? entry.ledger_index ?? 0);
+          if (led > 0 && led < oldestLedger) oldestLedger = led;
+        }
+        const next = res.marker;
+        if (next == null || list.length === 0) { exhausted = true; break; }
+        const key = JSON.stringify(next);
+        if (seen.has(key)) { exhausted = true; break; }
+        seen.add(key);
+        marker = next;
+        if (oldestLedger <= minLedger + perDayLedgers) { reachedStart = true; break; }
+      }
+      // Full window when paging reached its start (or history ended, then the range query already bounds it).
+      // History ended inside the window: annualize over the days actually covered.
+      const coveredDays = exhausted && oldestLedger > minLedger + perDayLedgers
+        ? Math.min(windowDays, (currentLedger - oldestLedger) / perDayLedgers)
+        : reachedStart || exhausted
+          ? windowDays
+          : Math.min(windowDays, (currentLedger - oldestLedger) / perDayLedgers);
+      const tvlXah = st.reserveXah + st.reserveIou * st.priceXahPerIou;
+      const apr = computeAmmSwapFeeApr(swaps, ledgerCloseTime, coveredDays, st.lpFeeBps, tvlXah);
+      value = apr ? { status: 'ready', apr } : { status: 'unavailable' };
+    } catch {
+      value = { status: 'unavailable' };
+    }
+    elpFeeYieldCache = { at: Date.now(), value };
+    return value;
+  })().finally(() => { elpFeeYieldFlight = null; });
+  return elpFeeYieldFlight;
+}

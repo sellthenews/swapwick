@@ -21,6 +21,10 @@ import {
   type XahauLendingPoolView,
   type XahauPriceOracle,
   oracleUsdValue,
+  lendingSuppliedAmount,
+  yieldPeriods,
+  cachedElpFeeYield,
+  type ElpFeeYield,
 } from './xahau-defi';
 
 export type XahauDefiSubTab = 'staking' | 'pools' | 'lending';
@@ -312,7 +316,7 @@ function poolYieldRows(p: XahauAmmPoolView, addXah: number): Array<[string, stri
   ];
 }
 
-function renderAmmPoolsTab(snap: XahauDefiSnapshot | null, ui: XahauDefiUiState): string {
+function renderAmmPoolsTab(snap: XahauDefiSnapshot | null, ui: XahauDefiUiState, elpFee: ElpFeeYield): string {
   const pools: XahauAmmPoolView[] = snap?.ammPools ?? [];
   const selected = pools.find((p) => p.def.id === ui.selectedPoolId) ?? pools[0] ?? null;
   const disabled = ui.busy || !ui.connected ? 'disabled' : '';
@@ -370,6 +374,7 @@ function renderAmmPoolsTab(snap: XahauDefiSnapshot | null, ui: XahauDefiUiState)
     + (st && st.priceXahPerIou > 0 ? '<dt>' + escapeHtml(t('dex.price')) + '</dt><dd>1 ' + escapeHtml(selected.def.iouCode) + ' = ' + fmtNum(st.priceXahPerIou, 4) + ' XAH</dd>' : '')
     + (ui.connected ? '<dt>' + escapeHtml(t('xdefi.yourLp', { lp: selected.def.lpCode })) + '</dt><dd><strong>' + fmtNum(selected.userLpBalance, 4) + '</strong>' + (selected.userLpBalance > 0 ? ' (' + fmtPct(userShare) + ') · ~' + fmtNum(selected.userShareXah, 2) + ' XAH + ' + fmtNum(selected.userShareIou, 2) + ' ' + escapeHtml(selected.def.iouCode) + (selected.userLpBalance > 0 ? usdSumTag(snap?.oracle, [['XAH', selected.userShareXah], [selected.def.iouCode, selected.userShareIou]]) : '') : '') + '</dd>' : '')
     + '</dl>'
+    + elpHeldYieldHtml(selected, ui, elpFee, snap?.oracle)
     + modeTabs
     + formHtml
     + externalNote()
@@ -426,6 +431,7 @@ function renderLendingTab(snap: XahauDefiSnapshot | null, ui: XahauDefiUiState):
     + (ui.connected ? '<dt>' + escapeHtml(t('xdefi.yourLp', { lp: selected.def.lpCode })) + '</dt><dd><strong>' + fmtNum(selected.userLpBalance, 4) + '</strong></dd>' : '')
     + (ui.connected ? '<dt>' + escapeHtml(t('xdefi.afterBurn')) + '</dt><dd>' + (st ? fmtNum(st.userInternalSupplied, 4) + ' ' + escapeHtml(asset) + (st.userInternalSupplied > 0 ? usdTag(snap?.oracle, asset, st.userInternalSupplied) : '') : '—') + '</dd>' : '')
     + '</dl>'
+    + lendingHeldYieldHtml(selected, ui, snap?.oracle)
     + '<form class="xdefi-form" data-xdefi-form="lend-dep" data-lend-id="' + selected.def.id + '" novalidate>'
     + amountCard({ name: 'amount', label: t('dex.deposit') + ' ' + asset + ' (DEP)', code: asset, issuer, balance: ui.connected ? selected.userAssetBalance : undefined, max: maxDep })
     + yieldBox('lend', lendYieldRows(selected, 0))
@@ -477,7 +483,7 @@ export function updateXahauDefiYield(form: HTMLFormElement, snap: XahauDefiSnaps
   }
 }
 
-export function renderXahauDefiHtml(snap: XahauDefiSnapshot | null, ui: XahauDefiUiState): string {
+export function renderXahauDefiHtml(snap: XahauDefiSnapshot | null, ui: XahauDefiUiState, elpFee: ElpFeeYield = cachedElpFeeYield()): string {
   const tabBtn = (id: XahauDefiSubTab, label: string) =>
     '<button type="button" role="tab" class="' + (ui.subTab === id ? 'is-on' : '') + '" aria-selected="' + (ui.subTab === id ? 'true' : 'false') + '" data-xdefi-sub="' + id + '">' + escapeHtml(label) + '</button>';
 
@@ -490,7 +496,7 @@ export function renderXahauDefiHtml(snap: XahauDefiSnapshot | null, ui: XahauDef
   if (ui.subTab === 'staking') {
     bodyHtml = renderBalanceRewardCard(snap, ui) + renderDaoStakingCard(snap, ui);
   } else if (ui.subTab === 'pools') {
-    bodyHtml = renderAmmPoolsTab(snap, ui);
+    bodyHtml = renderAmmPoolsTab(snap, ui, elpFee);
   } else {
     bodyHtml = renderLendingTab(snap, ui);
   }
@@ -556,8 +562,153 @@ export function renderXahauSwapRouteHtml(v: XahauSwapRouteView): string {
     + '</div>';
 }
 
+/* ---------------- Held position yield (ELP / LXH / LEV) ---------------- */
+
+/**
+ * Decimal places needed so a positive value is never rounded to 0: at least `base`, more for tiny values,
+ * enough to show `sig` significant digits. Capped at 20 (Intl limit).
+ */
+function decimalsWithoutZero(n: number, base: number, sig: number): number {
+  let d = base;
+  const lead = Math.ceil(-Math.log10(n));
+  d = Math.max(d, lead + sig - 1);
+  while (d < 20 && Number(n.toFixed(d)) === 0) d++;
+  return Math.min(d, 20);
+}
+
+/** Yield amount: 0 only when really zero; any tiny positive amount is shown with enough decimals. */
+export function fmtYieldAmount(n: number): string {
+  if (!Number.isFinite(n) || n === 0) return '0';
+  if (n < 0) return fmtNum(n, 6);
+  const d = decimalsWithoutZero(n, 6, 2);
+  if (d <= 6) return fmtNum(n, 6);
+  return formatNumber(n, { maximumFractionDigits: d });
+}
+
+/** Position APR: 0% only when really zero; below 0.01% the real tiny value is shown (e.g. 0.0000185%), not "<0.01%". */
+export function fmtYieldApr(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '—';
+  if (n === 0) return formatNumber(0, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+  if (n > 0 && n < 0.01) {
+    const d = decimalsWithoutZero(n, 2, 3);
+    return formatNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: d }) + '%';
+  }
+  return fmtPct(n);
+}
+
+function yieldAmountText(n: number, code: string, _oracle: XahauPriceOracle | null | undefined, sign = true): string {
+  return (sign && n > 0 ? '+' : '') + fmtYieldAmount(n) + ' ' + code;
+}
+
+interface PositionYieldView {
+  id: string;
+  aprPct: number | null;
+  aprLabel: string;
+  /** Profit is valued in this code. */
+  code: string;
+  amount: number;
+  state: 'ready' | 'loading' | 'unavailable';
+  note: string;
+}
+
+function lendingPositionYield(p: XahauLendingPoolView): PositionYieldView | null {
+  const amount = lendingSuppliedAmount(p);
+  if (!(amount > 1e-9)) return null;
+  const apr = p.rates?.supplyAprPct ?? null;
+  return {
+    id: p.def.id,
+    aprPct: apr,
+    aprLabel: 'Supply APR',
+    code: p.def.assetCode,
+    amount,
+    state: apr == null ? 'unavailable' : 'ready',
+    note: '',
+  };
+}
+
+function elpPositionYield(p: XahauAmmPoolView, fee: ElpFeeYield): PositionYieldView | null {
+  if (p.def.id !== 'elp' || !(p.userLpBalance > 1e-9) || !p.state) return null;
+  const value = p.userShareXah + p.userShareIou * p.state.priceXahPerIou;
+  const base = { id: 'elp', aprLabel: t('xdefi.posFeeApr'), code: 'XAH', amount: value };
+  if (fee.status === 'ready') {
+    const apr = fee.apr.aprPct;
+    return { ...base, aprPct: apr, state: 'ready', note: t('xdefi.posElpNote', { d: fmtNum(fee.apr.windowDays, 0) }) };
+  }
+  if (fee.status === 'loading') return { ...base, aprPct: null, state: 'loading', note: t('xdefi.posElpLoading') };
+  return {
+    ...base,
+    aprPct: null,
+    state: 'unavailable',
+    note: t('xdefi.posElpUnavailable', { f: fmtPct(p.state.feeBps / 100), l: fmtPct(p.state.lpFeeBps / 100) }),
+  };
+}
+
+function positionYieldBox(v: PositionYieldView, oracle: XahauPriceOracle | null | undefined, baseText: string): string {
+  const aprText = v.state === 'loading' ? '…' : v.aprPct == null ? t('xdefi.posUnavailableShort') : fmtYieldApr(v.aprPct);
+  const rows: Array<[string, string]> = [[v.aprLabel, aprText]];
+  if (v.state === 'ready' && v.aprPct != null) {
+    const y = yieldPeriods(v.amount, v.aprPct);
+    rows.push([t('xdefi.perDay'), yieldAmountText(y.daily, v.code, oracle)]);
+    rows.push([t('xdefi.perMonth'), yieldAmountText(y.monthly, v.code, oracle)]);
+    rows.push([t('xdefi.perYear'), yieldAmountText(y.yearly, v.code, oracle)]);
+  }
+  return '<div class="xdefi-yield xdefi-pos-yield" data-xdefi-pos-yield="' + escapeHtml(v.id) + '">'
+    + '<div class="xdefi-yield-title">' + escapeHtml(t('xdefi.posYieldTitle')) + '</div>'
+    + rows.map(([l, val], i) => '<div class="xdefi-yield-row' + (i > 0 ? ' xdefi-pos-profit' : ' xdefi-pos-apr') + '"><span>' + escapeHtml(l) + '</span><strong>' + escapeHtml(val) + '</strong></div>').join('')
+    + '<p class="xdefi-sub xdefi-yield-base">' + escapeHtml(baseText) + '</p>'
+    + (v.note ? '<p class="xdefi-sub xdefi-yield-base">' + escapeHtml(v.note) + '</p>' : '')
+    + '</div>';
+}
+
+/** One compact line for the Account tab rows. */
+function positionYieldLine(v: PositionYieldView, oracle: XahauPriceOracle | null | undefined): string {
+  const parts: string[] = [];
+  if (v.state === 'ready' && v.aprPct != null) {
+    const y = yieldPeriods(v.amount, v.aprPct);
+    parts.push(v.aprLabel + ' ' + fmtYieldApr(v.aprPct));
+    parts.push(t('xdefi.perDay') + ' ' + yieldAmountText(y.daily, v.code, oracle, false));
+    parts.push(t('xdefi.perMonth') + ' ' + yieldAmountText(y.monthly, v.code, oracle, false));
+    parts.push(t('xdefi.perYear') + ' ' + yieldAmountText(y.yearly, v.code, oracle, false));
+  } else if (v.state === 'loading') {
+    parts.push(t('xdefi.posElpLoading'));
+  } else {
+    parts.push(v.aprLabel + ': ' + t('xdefi.posUnavailableShort'));
+  }
+  return '<span class="xdefi-acct-yield" data-xdefi-acct-yield="' + escapeHtml(v.id) + '">' + escapeHtml(parts.join(' · ')) + '</span>';
+}
+
+
+function lendingHeldYieldHtml(p: XahauLendingPoolView, ui: XahauDefiUiState, oracle: XahauPriceOracle | null | undefined): string {
+  if (!ui.connected) return '';
+  const v = lendingPositionYield(p);
+  if (!v) return '';
+  return positionYieldBox(v, oracle, t('xdefi.posForSupplied', { a: fmtNum(v.amount, 4), c: v.code }));
+}
+
+function elpHeldYieldHtml(p: XahauAmmPoolView, ui: XahauDefiUiState, fee: ElpFeeYield, oracle: XahauPriceOracle | null | undefined): string {
+  if (!ui.connected) return '';
+  const v = elpPositionYield(p, fee);
+  if (!v) return '';
+  return positionYieldBox(v, oracle, t('xdefi.posForLp', { v: fmtNum(v.amount, 2) }));
+}
+
+function acctYieldHtml(snap: XahauDefiSnapshot | null, kind: string, id: string, elpFee: ElpFeeYield): string {
+  if (!snap) return '';
+  if (kind === 'lending') {
+    const p = snap.lendingPools.find((x) => x.def.id === id);
+    const v = p ? lendingPositionYield(p) : null;
+    return v ? positionYieldLine(v, snap.oracle) : '';
+  }
+  if (kind === 'lp' && id === 'elp') {
+    const p = snap.ammPools.find((x) => x.def.id === 'elp');
+    const v = p ? elpPositionYield(p, elpFee) : null;
+    return v ? positionYieldLine(v, snap.oracle) : '';
+  }
+  return '';
+}
+
 /** Compact Xahau DeFi positions card for the Account tab on Xahau. */
-export function renderXahauDefiPortfolioHtml(snap: XahauDefiSnapshot | null, loading: boolean): string {
+export function renderXahauDefiPortfolioHtml(snap: XahauDefiSnapshot | null, loading: boolean, elpFee: ElpFeeYield = cachedElpFeeYield()): string {
   const openBtn = '<button type="button" class="xdefi-acct-open" data-xdefi-open-tab>' + escapeHtml(t('xdefi.openPools')) + ' ›</button>';
   if (!snap && loading) {
     return '<section class="amm-pool-card xdefi-card xdefi-acct-card">'
@@ -577,7 +728,7 @@ export function renderXahauDefiPortfolioHtml(snap: XahauDefiSnapshot | null, loa
     const usd = row.valueXah != null ? oracleUsdValue(snap?.oracle, 'XAH', row.valueXah) : null;
     const valText = row.valueXah != null ? '≈ ' + fmtNum(row.valueXah, 2) + ' XAH' + (usd != null ? ' · ' + fmtUsd(usd) : '') : '—';
     return '<div class="xdefi-acct-row">'
-      + '<div class="xdefi-acct-main"><strong>' + escapeHtml(row.label) + '</strong><span>' + escapeHtml(fmtNum(row.amount, 4) + ' ' + row.amountCode) + ' · ' + escapeHtml(detailText) + '</span></div>'
+      + '<div class="xdefi-acct-main"><strong>' + escapeHtml(row.label) + '</strong><span>' + escapeHtml(fmtNum(row.amount, 4) + ' ' + row.amountCode) + ' · ' + escapeHtml(detailText) + '</span>' + acctYieldHtml(snap, row.kind, row.id, elpFee) + '</div>'
       + '<div class="xdefi-acct-val">' + escapeHtml(valText) + '</div>'
       + '</div>';
   }).join('');

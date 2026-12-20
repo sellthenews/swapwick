@@ -82,6 +82,8 @@ import {
   buildProtocolXAmmAddTx,
   buildProtocolXAmmRemoveTx,
   fetchXahauDefiSnapshot,
+  loadElpFeeYield,
+  cachedElpFeeYield,
   type XahauDefiSnapshot,
 } from './xahau-defi';
 import { renderXahauDefiHtml, renderXahauDefiPortfolioHtml, renderXahauSwapRouteHtml, updateXahauDefiYield, xamanTxTypeNotAllowed, type XahauDefiSubTab, type XahauDefiUiState } from './xahau-defi-ui';
@@ -535,6 +537,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       try {
         xahauDefiSnap = await fetchXahauDefiSnapshot(addr);
         xahauDefiUi.error = '';
+        requestElpFeeYield();
       } catch (err) {
         xahauDefiUi.error = err instanceof Error ? err.message : String(err);
       } finally {
@@ -543,6 +546,22 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       }
     })();
     return xahauDefiFlight;
+  }
+
+
+  /**
+   * ELP fee APR from the pool's real swaps (account_tx, CMD=SWAP). Started in the background only when the
+   * connected account holds ELP, so it never blocks the DeFi cards; the page redraws when the estimate arrives.
+   */
+  function requestElpFeeYield(): void {
+    const snap = xahauDefiSnap;
+    if (!snap || !snap.userAccount) return;
+    const elp = snap.ammPools.find((p) => p.def.id === 'elp');
+    if (!elp || !(elp.userLpBalance > 1e-9) || !elp.state) return;
+    if (cachedElpFeeYield().status !== 'loading') return;
+    void loadElpFeeYield(elp, snap.ledgerIndex, snap.ledgerCloseTime).then(() => {
+      if (ledger === 'xahau' && !formFieldFocused()) render();
+    });
   }
 
   /** Status/error text of a Xahau DeFi action; Xaman 635/711 (transaction type not enabled for the app) gets a plain Polish hint plus the original text. */

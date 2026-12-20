@@ -9784,6 +9784,25 @@ html.xapp #ind-active .ind-active-remove {
 .xdefi-yield-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--muted); }
 .xdefi-yield-row strong { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
 .xdefi-yield-base { font-size: 11.5px; }
+.xdefi-pos-yield { margin: 8px 0; }
+/* Held position yield (ELP / LXH / LEV): profit rows and the title are larger (Xaman asks for at least 16 px body text)
+   and use the app's profit colour #2dd4bf (--up, the same as PnL profit). */
+.xdefi-pos-yield .xdefi-yield-title { font-size: 16px; color: var(--up); }
+.xdefi-pos-yield .xdefi-yield-row { font-size: 16px; }
+.xdefi-pos-yield .xdefi-yield-row.xdefi-pos-profit { font-size: 17px; }
+.xdefi-pos-yield .xdefi-yield-row.xdefi-pos-profit strong,
+.xdefi-pos-yield .xdefi-yield-row.xdefi-pos-apr strong { color: var(--up); font-size: 18px; }
+.xdefi-acct-yield { display: block; font-size: 16px; line-height: 1.45; color: var(--up); font-weight: 600; }
+html[data-theme="light"] .xdefi-pos-yield .xdefi-yield-title,
+html.xapp[data-xapp-style="light"] .xdefi-pos-yield .xdefi-yield-title,
+html[data-theme="light"] .xdefi-pos-yield .xdefi-yield-row.xdefi-pos-profit strong,
+html.xapp[data-xapp-style="light"] .xdefi-pos-yield .xdefi-yield-row.xdefi-pos-profit strong,
+html[data-theme="light"] .xdefi-pos-yield .xdefi-yield-row.xdefi-pos-apr strong,
+html.xapp[data-xapp-style="light"] .xdefi-pos-yield .xdefi-yield-row.xdefi-pos-apr strong,
+html[data-theme="light"] .xdefi-acct-yield,
+html.xapp[data-xapp-style="light"] .xdefi-acct-yield { color: #0f766e; }
+.xdefi-acct-yield { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.xdefi-pos-yield .xdefi-yield-base { font-size: 16px; }
 .xdefi-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .xdefi-go { margin-top: 0; min-height: 44px; border-radius: 14px; font-size: 15px; }
 .xdefi-btn-secondary, .xdefi-btn-ghost { flex: 1 1 auto; min-height: 40px; padding: 0 12px; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
