@@ -61,7 +61,7 @@ import { ensureWalletPnl, latestPnlReport, onPnlReport, setPnlLedgerSource } fro
 import { xahauTokenInfo } from './xahau-pairs';
 import { pinNativeFirst, isNativeCode } from './native-first';
 import { lookalikeWarning, type IssuerFlags } from './issuers';
-import { verificationBadge, verifyToken } from './token-verification';
+import { verificationBadge, verifiedIsStablecoin, verifyToken } from './token-verification';
 import {
   PROTOCOL_X_AMM_POOLS,
   PROTOCOL_X_LENDING_POOLS,
@@ -406,7 +406,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const statuses = issued.map((a) => verifyToken({ currencyCode: a.currency, issuer: a.issuer }));
     const headBadge = statuses.includes('impersonation')
       ? verificationBadge('impersonation')
-      : statuses.includes('verified')
+      : issued.some((a) => verifyToken({ currencyCode: a.currency, issuer: a.issuer }) === 'verified' && !verifiedIsStablecoin({ currencyCode: a.currency, issuer: a.issuer }))
         ? verificationBadge('verified')
         : '';
     const pairName = code(quote) === 'XRP' || code(quote) === 'XAH' ? code(base) : `${code(base)}/${code(quote)}`;
@@ -1309,7 +1309,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function swapRiskHtml(from: Asset, to: Asset): string {
     const bad = issuedStatus(from) === 'impersonation' || issuedStatus(to) === 'impersonation';
     const marks = [from, to]
-      .map((a) => verificationBadge(issuedStatus(a)))
+      .map((a) => {
+        const status = issuedStatus(a);
+        if (status === 'verified' && verifiedIsStablecoin({ currencyCode: a.currency, issuer: a.issuer })) return '';
+        return verificationBadge(status);
+      })
       .filter(Boolean)
       .join(' ');
     if (!bad) return marks;

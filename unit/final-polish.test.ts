@@ -54,7 +54,7 @@ test('APR: top-4 tiles put APR beside liquidity/fee, list rows between pair and 
   assert.match(css, /\.amm-pool-apr\.is-up \{ color: var\(--up\); \}/);
 });
 
-test('Tokeny: connected wallet holding RLUSD shows XRP only once', () => {
+test('Tokeny: connected wallet holding RLUSD shows XRP and RLUSD as separate rows', () => {
   const catalog = pairsFromXrplRows([
     { currency: 'RLUSD', issuer: RLUSD, code: 'RLUSD', name: 'Ripple USD', icon: null, volume: 10, ammXrp: 10 },
     { currency: 'USDC', issuer: USDC, code: 'USDC', name: 'Circle USDC', icon: null, volume: 9, ammXrp: 9 },
@@ -66,11 +66,13 @@ test('Tokeny: connected wallet holding RLUSD shows XRP only once', () => {
     { currency: 'PHNIX', issuer: 'rDFXbW2ZZCG5WgPtqwNiA2xZokLMm9ivmN' },
   ], 'XRP');
   const xrpRlusd = rows.filter((p) => p.id === XRPL_DEFAULT_PAIR.id);
-  assert.equal(xrpRlusd.length, 1);
+  assert.equal(xrpRlusd.length, 2);
   assert.equal(rows[0]!.label, 'XRP');
+  assert.equal(rows.filter((p) => p.label === 'RLUSD').length, 1);
+  assert.equal(rows.find((p) => p.label === 'RLUSD')!.baseIssuer, RLUSD);
   assert.equal(rows.filter((p) => p.label === 'XRP/RLUSD').length, 0);
   assert.ok(rows.some((p) => p.label === 'XRP/USDC'), 'XRP/USDC stays');
-  assert.equal(new Set(rows.map((p) => p.id)).size, rows.length);
+  assert.equal(new Set(rows.map((p) => p.label === 'RLUSD' ? `${p.id}|RLUSD` : p.id)).size, rows.length);
 });
 
 test('Tokeny: dedupe keeps the first row of each pair id and leaves distinct pairs', () => {

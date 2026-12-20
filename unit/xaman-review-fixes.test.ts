@@ -11,9 +11,9 @@ const css = readFileSync(new URL('../src/sizes-keep-look.css', import.meta.url),
 
 test('Tokens: the XRP row (XRP/RLUSD pool) is not labelled RWA; verified RWA issuers keep the badge', () => {
   const fn = watchlist.slice(watchlist.indexOf('function marketBadges('), watchlist.indexOf('function formatPct('));
-  assert.match(fn, /if \(VERIFIED_RWA\.some\(\(row\) => pairId\.includes\(row\.issuer\)\)\) bits\.push\('<span class="mkt-badge is-rwa">RWA<\/span>'\);/);
+  assert.match(fn, /if \(VERIFIED_RWA\.some\(\(row\) => row\.kind !== 'stablecoin' && pairId\.includes\(row\.issuer\)\)\) bits\.push\('<span class="mkt-badge is-rwa">RWA<\/span>'\);/);
   assert.doesNotMatch(fn, /pairId === XRPL_DEFAULT_PAIR\.id \|\| VERIFIED_RWA/);
-  assert.match(fn, /if \(pairId\.startsWith\('amm:'\)\) bits\.push\('<span class="mkt-badge">AMM<\/span>'\);/);
+  assert.match(fn, /if \(pairId\.startsWith\('amm:'\) && pairId !== XRPL_DEFAULT_PAIR\.id\) bits\.push\('<span class="mkt-badge">AMM<\/span>'\);/);
 });
 
 test('Trade token pills are native select labels like Swap; Swap keeps its select pills', () => {

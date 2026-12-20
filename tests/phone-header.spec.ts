@@ -37,7 +37,12 @@ for (const width of [360, 390, 430]) {
       await page.goto(xapp ? '/?xapp=1' : '/');
       await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true', { timeout: 45_000 });
       await expect(page.locator('#more-btn')).toBeVisible();
-      if (xapp) await expect(page.locator('#watch-wallet')).toBeHidden();
+      if (xapp) {
+        // The watch form shows only its K/S button; the address field and load menu stay hidden.
+        await expect(page.locator('#watch-wallet-marks')).toBeVisible();
+        await expect(page.locator('#watch-wallet-addr')).toBeHidden();
+        await expect(page.locator('#watch-load-btn')).toBeHidden();
+      }
       else await expect(page.locator('#more-body #watch-wallet')).toBeAttached();
       expect(await headerOverlaps(page)).toEqual([]);
       await page.locator('#more-btn').click();

@@ -53,19 +53,29 @@ export function walletTokenPairs(catalog: DexPairRef[], lines: TrustLineRef[], n
     }));;
   }
   const head = native === 'XRP' ? { ...XRPL_DEFAULT_PAIR, label: 'XRP' } : { ...XAHAU_DEFAULT_PAIR, label: 'XAH' };
-  // RLUSD held by the wallet becomes the same XRP/RLUSD pool as the XRP head row: show XRP only once.
-  return dedupeTokenPairs([head, ...matched, ...extra]);
+  // RLUSD held by the wallet is its own row, labeled RLUSD, next to the XRP row.
+  // It keeps the XRP/RLUSD pool id, so opening it still shows XRP priced in RLUSD.
+  const held = [...matched, ...extra].map((pair) =>
+    native === 'XRP' && pair.id === XRPL_DEFAULT_PAIR.id
+      ? { ...pair, label: 'RLUSD', base: 'RLUSD', baseIssuer: XRPL_DEFAULT_PAIR.quoteIssuer }
+      : pair,
+  );
+  return dedupeTokenPairs([head, ...held]);
 }
 
 /**
- * A connected wallet lists XRP first (label "XRP", the XRP/RLUSD pool) and, when it holds RLUSD, the RLUSD row
- * oriented to the same XRP/RLUSD pool. Keep the first row of each pair id so XRP shows only once.
+ * A connected wallet lists XRP first (label "XRP", the XRP/RLUSD pool) and, when it holds RLUSD,
+ * a separate RLUSD row on the same XRP/RLUSD pool. Those two rows share a pair id but stay separate.
+ * Any other repeat of a pair id keeps the first row only.
  */
 export function dedupeTokenPairs(pairs: DexPairRef[]): DexPairRef[] {
   const seen = new Set<string>();
   const out: DexPairRef[] = [];
   for (const pair of pairs) {
-    if (seen.has(pair.id)) continue;
+    const key = pair.label === 'RLUSD' ? `${pair.id}|RLUSD` : pair.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // The XRP row and the RLUSD row share the pool id; mark the pool as seen so a later XRP/RLUSD copy is dropped.
     seen.add(pair.id);
     out.push(pair);
   }

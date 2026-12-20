@@ -9883,6 +9883,42 @@ html.xapp[data-xapp-style="light"] .chart-view-switch { background: #eef1f7; }
 .xdefi-confirm-cancel { flex: 0 0 auto; min-height: 44px; font-size: 15px; }
 .xdefi-confirm-sign:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* Xaman xApp, chart tab: the existing K/S button from the watch form is shown on its own,
+   so buy/sell markers can be turned off. The watched-address field and load menu stay hidden. */
+html.xapp[data-xapp-tab="chart"] #watch-wallet,
+html.xapp[data-xapp-tab="chart"] .toolbar #watch-wallet {
+  display: inline-flex !important;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: none;
+  overflow: visible;
+  order: 20;
+  margin-left: auto;
+}
+/* Keep the interval picker at the left edge, where it was before the K/S button appeared. */
+html.xapp[data-xapp-tab="chart"] .toolbar-left > #intervals {
+  order: -1;
+  margin-right: auto;
+}
+html.xapp #watch-wallet .watch-wallet-field,
+html.xapp #watch-wallet .load-menu-wrap,
+html.xapp #watch-wallet #watch-load-menu {
+  display: none !important;
+}
+html.xapp #watch-wallet #watch-wallet-marks {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 8px;
+  font-size: 16px;
+  line-height: 1;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
 /* Chart | Book switch on phones and in the Xaman xApp: 40 px tall touch area via a transparent ::before.
    The visible pill, padding and font-size stay the same. */
 @media (max-width: 900px) {

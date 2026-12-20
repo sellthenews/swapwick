@@ -58,6 +58,16 @@ export function verifyToken(query: TokenQuery): TokenStatus {
   return 'unverified';
 }
 
+
+/** A verified stablecoin (RLUSD) is not labelled RWA. Other verified tokens keep the RWA badge. */
+export function verifiedIsStablecoin(query: TokenQuery): boolean {
+  const code = query.currencyCode.trim();
+  const issuer = query.issuer?.trim() ?? '';
+  if (!code || !issuer) return false;
+  const exact = VERIFIED_RWA.find((entry) => entry.issuer === issuer && sameCode(entry, code));
+  return exact?.kind === 'stablecoin';
+}
+
 export function verificationBadge(status: TokenStatus): string {
   if (status === 'verified') return '<span class="rwa-badge">Verified RWA</span>';
   if (status === 'impersonation') return '<span class="rwa-badge is-bad">Impersonation</span>';
@@ -70,6 +80,10 @@ export function pairVerificationBadge(base: string, baseIssuer: string | undefin
   if (baseIssuer) statuses.push(verifyToken({ currencyCode: base, issuer: baseIssuer }));
   if (quoteIssuer) statuses.push(verifyToken({ currencyCode: quote, issuer: quoteIssuer }));
   if (statuses.includes('impersonation')) return verificationBadge('impersonation');
-  if (statuses.includes('verified')) return verificationBadge('verified');
+  const legs: TokenQuery[] = [];
+  if (baseIssuer) legs.push({ currencyCode: base, issuer: baseIssuer });
+  if (quoteIssuer) legs.push({ currencyCode: quote, issuer: quoteIssuer });
+  const rwa = legs.some((leg) => verifyToken(leg) === 'verified' && !verifiedIsStablecoin(leg));
+  if (rwa) return verificationBadge('verified');
   return '';
 }

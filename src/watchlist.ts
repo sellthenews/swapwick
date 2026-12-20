@@ -165,8 +165,9 @@ function formatPrice(price: number): string {
 
 function marketBadges(pairId: string): string {
   const bits: string[] = [];
-  if (pairId.startsWith('amm:')) bits.push('<span class="mkt-badge">AMM</span>');
-  if (VERIFIED_RWA.some((row) => pairId.includes(row.issuer))) bits.push('<span class="mkt-badge is-rwa">RWA</span>');
+  // The XRP row (and the RLUSD row on the same XRP/RLUSD pool) is not labelled AMM.
+  if (pairId.startsWith('amm:') && pairId !== XRPL_DEFAULT_PAIR.id) bits.push('<span class="mkt-badge">AMM</span>');
+  if (VERIFIED_RWA.some((row) => row.kind !== 'stablecoin' && pairId.includes(row.issuer))) bits.push('<span class="mkt-badge is-rwa">RWA</span>');
   if (pairId.includes(':xahau:')) bits.push('<span class="mkt-badge is-xahau">XAHAU</span>');
   return bits.join('');
 }
@@ -832,7 +833,7 @@ export class WatchlistPanel {
     const catalog = xahau ? [...CURATED_XAHAU_PAIRS] : (this.xrplDirectory ?? []);
     const heldHere = this.heldPairs && this.heldLedger === (xahau ? 'xahau' : 'xrpl');
     const rows = this.listMode === 'stars' || !heldHere ? catalog : this.heldPairs!;
-    const isNative = (pair: DexPairRef) => !pair.baseIssuer && pair.base.toUpperCase() === native;
+    const isNative = (pair: DexPairRef) => pair.label !== 'RLUSD' && !pair.baseIssuer && pair.base.toUpperCase() === native;
     const withNative = rows.some(isNative) ? rows : [xahau ? XAHAU_DEFAULT_PAIR : XRPL_DEFAULT_PAIR, ...rows];
     return dedupeTokenPairs(pinNativeFirst(withNative, isNative));
   }
