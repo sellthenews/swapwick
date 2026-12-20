@@ -172,6 +172,18 @@ function marketBadges(pairId: string): string {
   return bits.join('');
 }
 
+/** RLUSD row shares the XRP/RLUSD pool quote (RLUSD per XRP). Show XRP per RLUSD instead. */
+function invertQuote(ticker: Ticker): Ticker {
+  const last = ticker.last > 0 ? 1 / ticker.last : ticker.last;
+  const pct = ticker.change24hPct;
+  let change24hPct = pct;
+  if (pct !== null && Number.isFinite(pct)) {
+    const r = pct / 100;
+    change24hPct = r <= -1 ? pct : (-r / (1 + r)) * 100;
+  }
+  return { last, change24hPct };
+}
+
 function formatPct(pct: number | null): string {
   if (pct === null || !Number.isFinite(pct)) return '—';
   const sign = pct > 0 ? '+' : '';
@@ -391,15 +403,16 @@ export class WatchlistPanel {
   }
 
   private paintRow(row: HTMLElement, ticker: Ticker): void {
+    const shown = row.dataset.quote === 'rlusd-in-xrp' ? invertQuote(ticker) : ticker;
     const lastEl = row.querySelector('.watch-last');
     const chEl = row.querySelector('.watch-chg');
-    if (lastEl) lastEl.textContent = formatPrice(ticker.last);
+    if (lastEl) lastEl.textContent = formatPrice(shown.last);
     if (chEl) {
-      chEl.textContent = formatPct(ticker.change24hPct);
+      chEl.textContent = formatPct(shown.change24hPct);
       chEl.classList.remove('up', 'down');
-      if (ticker.change24hPct !== null) {
-        if (ticker.change24hPct > 0) chEl.classList.add('up');
-        else if (ticker.change24hPct < 0) chEl.classList.add('down');
+      if (shown.change24hPct !== null) {
+        if (shown.change24hPct > 0) chEl.classList.add('up');
+        else if (shown.change24hPct < 0) chEl.classList.add('down');
       }
     }
   }
@@ -927,11 +940,14 @@ export class WatchlistPanel {
   private directoryRow(pair: DexPairRef): string {
     const label = displayPairName(pair.label);
     const on = this.stars.includes(pair.id);
-    const ticker = this.quotes.get(`dex:${pair.id}`);
+    const rlusdInXrp = pair.label === 'RLUSD';
+    const raw = this.quotes.get(`dex:${pair.id}`);
+    const ticker = raw && rlusdInXrp ? invertQuote(raw) : raw;
     const last = ticker ? formatPrice(ticker.last) : '—';
     const chg = ticker ? formatPct(ticker.change24hPct) : '—';
     const dir = ticker?.change24hPct == null || ticker.change24hPct === 0 ? '' : ticker.change24hPct > 0 ? ' up' : ' down';
-    return `<div class="watch-row is-token" role="button" tabindex="0" data-source="dex" data-pair="${escapeHtml(pair.id)}">
+    const quoteAttr = rlusdInXrp ? ' data-quote="rlusd-in-xrp"' : '';
+    return `<div class="watch-row is-token" role="button" tabindex="0" data-source="dex" data-pair="${escapeHtml(pair.id)}"${quoteAttr}>
       <button type="button" class="watch-star${on ? ' is-on' : ''}" data-star="${escapeHtml(pair.id)}" aria-pressed="${on ? 'true' : 'false'}" aria-label="${on ? t('watch.unstar') : t('watch.star')}">${on ? '★' : '☆'}</button>
       ${assetIconHtml('dex', pair.id, label)}
       <span class="watch-sym">${escapeHtml(label)}${marketBadges(pair.id)}</span>
@@ -1035,8 +1051,11 @@ export class WatchlistPanel {
         const price = typeof raw === 'number' && item.invert ? 1 / raw : raw;
         if (typeof price !== 'number' || !(price > 0) || this.quotes.has(`dex:${item.pairId}`)) continue;
         const sel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(item.pairId) : item.pairId.replace(/"/g, '\\"');
-        this.root.querySelectorAll<HTMLElement>(`.watch-row.is-token[data-pair="${sel}"] .watch-last`).forEach((el) => {
-          if (el.textContent === '—') el.textContent = formatPrice(price);
+        this.root.querySelectorAll<HTMLElement>(`.watch-row.is-token[data-pair="${sel}"]`).forEach((row) => {
+          const el = row.querySelector('.watch-last');
+          if (!el || el.textContent !== '—') return;
+          const shown = row.dataset.quote === 'rlusd-in-xrp' && price > 0 ? 1 / price : price;
+          el.textContent = formatPrice(shown);
         });
       }
     }
