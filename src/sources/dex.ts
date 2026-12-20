@@ -42,6 +42,7 @@ import {
   parseLedgerTokenInput,
   pairFromPastedToken,
   usdPerXahFromExchange,
+  xahauBookInverted,
   xahauExchangesUrl,
   type DexPairRef,
 } from './ledger-tokens';
@@ -262,21 +263,50 @@ async function candlesFromPool(network: DexNetwork, pair: DexPairRef, interval: 
  * token per XAH. The feed gives `base_amount` in the token and `counter_amount` in XAH;
  * `rate` is the inverse.
  */
+type XahauExchangeRow = { base_amount?: unknown; counter_amount?: unknown; rate?: unknown; executed_time?: string };
+
+/** Token/token book on Xahau (both sides issued, e.g. EVR/XXX, EVR/USD). */
+function xahauTokenPair(pair: DexPairRef): boolean {
+  return pair.networkId === 'xahau' && pair.kind === 'book' && Boolean(pair.baseIssuer) && Boolean(pair.quoteIssuer);
+}
+
+/** Quote per base from a token/token exchange row (`rate` is counter per base). */
+function quotePerBaseFromExchange(row: XahauExchangeRow): number | null {
+  const base = Number(row.base_amount);
+  const counter = Number(row.counter_amount);
+  if (base > 0 && counter > 0) {
+    const price = counter / base;
+    if (Number.isFinite(price) && price > 0) return price;
+  }
+  const rate = Number(row.rate);
+  return rate > 0 && Number.isFinite(rate) ? rate : null;
+}
+
+/**
+ * Recent trades of a Xahau book pair from the data API.
+ * XAH pairs: the feed gives `base_amount` in the token and `counter_amount` in XAH, priced as
+ * token per XAH (`usdPerXahFromExchange`), volume in XAH. A TOKEN/XAH chart shows XAH per token,
+ * so its candles are inverted like the AMM pool candles (`invertCandles`).
+ * Token/token pairs: priced as quote per base, volume in the base token.
+ */
 async function candlesFromXahauBook(pair: DexPairRef, interval: IntervalId): Promise<Candle[]> {
   const url = xahauExchangesUrl(pair);
   if (!url) return [];
   const res = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`Xahau trade history HTTP ${res.status}`);
-  const rows = (await res.json()) as Array<{ base_amount?: unknown; counter_amount?: unknown; rate?: unknown; executed_time?: string }>;
+  const rows = (await res.json()) as XahauExchangeRow[];
+  const tokenPair = xahauTokenPair(pair);
   const trades: { time: number; price: number; volume: number }[] = [];
   for (const row of Array.isArray(rows) ? rows : []) {
-    const price = usdPerXahFromExchange(row);
+    const price = tokenPair ? quotePerBaseFromExchange(row) : usdPerXahFromExchange(row);
     const time = row.executed_time ? Date.parse(row.executed_time) / 1000 : NaN;
     if (price == null || !Number.isFinite(time)) continue;
-    const volume = Number(row.counter_amount);
+    const volume = Number(tokenPair ? row.base_amount : row.counter_amount);
     trades.push({ time, price, volume: Number.isFinite(volume) && volume > 0 ? volume : 0 });
   }
-  return aggregateTrades(trades, bucketSeconds(interval), interval);
+  let candles = aggregateTrades(trades, bucketSeconds(interval), interval);
+  if (xahauBookInverted(pair)) candles = invertCandles(candles);
+  return candles;
 }
 
 async function fetchLedgerCandles(network: DexNetwork, pair: DexPairRef, interval: IntervalId, opts?: CandleQuery): Promise<Candle[]> {
@@ -564,7 +594,7 @@ export async function fetchPoolTrades(pairId: string): Promise<PoolTrade[]> {
   if (!pair || (pair.networkId !== 'xrpl' && pair.networkId !== 'xahau')) return [];
   const network = getDexNetwork(pair.networkId);
   if (!network) return [];
-  if (xahauExchangesUrl(pair)) {
+  if (xahauExchangesUrl(pair) && !xahauTokenPair(pair)) {
     try {
       const url = xahauExchangesUrl(pair)!;
       const res = await fetch(url, { headers: { Accept: 'application/json' } });

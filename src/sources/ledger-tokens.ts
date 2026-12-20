@@ -142,17 +142,42 @@ export function usdPerXahFromExchange(row: { base_amount?: unknown; counter_amou
   return null;
 }
 
+/** One side of a Xahau book pair as the data API path writes it: `XAH`, or `<issuer>_<currency>` (hex for codes over 3 chars). */
+function xahauApiSide(currency: string, issuer: string | undefined): string | null {
+  if (!issuer) return currency.toUpperCase() === 'XAH' ? 'XAH' : null;
+  // An issued "XAH" is not a Xahau asset; such a pair has no feed.
+  if (!currency || currency.toUpperCase() === 'XAH') return null;
+  return `${issuer}_${encodeXrplCurrency(currency)}`;
+}
+
+function isNativeXah(currency: string, issuer: string | undefined): boolean {
+  return !issuer && currency.toUpperCase() === 'XAH';
+}
+
 /**
- * Xahau data API URL for trades of XAH against an issued token (`XAH/USD`,
- * `XAH/EVR`, ...). Only native-base book pairs qualify; AMM, gt and
- * token/token pairs return null.
+ * True for a Xahau book pair written TOKEN/XAH (token as base, native XAH as quote). The trade
+ * feed prices it as token per XAH, so the chart (XAH per token) shows the inverted prices.
+ */
+export function xahauBookInverted(pair: DexPairRef): boolean {
+  if (pair.networkId !== 'xahau' || pair.kind !== 'book') return false;
+  return Boolean(pair.baseIssuer) && isNativeXah(pair.quote, pair.quoteIssuer);
+}
+
+/**
+ * Xahau data API URL for trades of a Xahau book pair: `XAH/TOKEN` and `TOKEN/XAH`
+ * (`<issuer>_<TOKEN>/XAH`), and token/token pairs such as EVR/XXX or EVR/USD
+ * (`<baseIssuer>_<BASE>/<quoteIssuer>_<QUOTE>`). AMM and gt pairs return null.
  */
 export function xahauExchangesUrl(pair: DexPairRef, limit = 1000): string | null {
   if (pair.networkId !== 'xahau' || pair.kind !== 'book') return null;
-  if (pair.base.toUpperCase() !== 'XAH' || pair.baseIssuer) return null;
-  if (!pair.quoteIssuer || !pair.quote) return null;
-  const counter = encodeURIComponent(`${pair.quoteIssuer}_${pair.quote}`);
-  return `https://data.xahau.network/v1/iou/exchanges/${counter}/XAH?limit=${limit}&descending=true`;
+  const base = xahauApiSide(pair.base, pair.baseIssuer);
+  const quote = xahauApiSide(pair.quote, pair.quoteIssuer);
+  if (!base || !quote || base === quote) return null;
+  let path: string;
+  if (base === 'XAH') path = `${quote}/XAH`;
+  else if (quote === 'XAH') path = `${base}/XAH`;
+  else path = `${base}/${quote}`;
+  return `https://data.xahau.network/v1/iou/exchanges/${encodeURIComponent(path).replace(/%2F/g, '/')}?limit=${limit}&descending=true`;
 }
 
 const RLUSD_ISSUER = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
