@@ -41,7 +41,7 @@ test('a style the user chose earlier (not candles) is kept', () => {
 test('xApp tabs start with Chart, then Trade, and the xApp opens on Chart', () => {
   const nav = html.slice(html.indexOf('<nav id="xapp-tabs"'));
   const order = [...nav.slice(0, nav.indexOf('</nav>')).matchAll(/data-xapp-panel="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['chart', 'trade', 'tokens', 'stars', 'activity']);
+  assert.deepEqual(order, ['chart', 'trade', 'tokens', 'activity']);
   const xapp = readFileSync(new URL('../src/dex/xapp.ts', import.meta.url), 'utf8');
   assert.match(xapp, /setXappPanel\('chart'\);/);
   assert.doesNotMatch(xapp, /setXappPanel\('trade'\);\n  window/);

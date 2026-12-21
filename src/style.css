@@ -10014,3 +10014,10 @@ html.xapp .toolbar {
   padding-left: max(22px, env(safe-area-inset-left, 0px));
   padding-right: max(18px, env(safe-area-inset-right, 0px));
 }
+
+/* Mateusz 21.12: the xApp bottom bar has four tabs (Chart, Trade, Tokens, Activity). Favourites
+   moves into the Tokens tab as the All | Favourites switch, which phones and the xApp hid before
+   because Favourites was its own bottom tab. Desktop is unchanged. */
+html.xapp .watch-mode-tabs {
+  display: flex;
+}
