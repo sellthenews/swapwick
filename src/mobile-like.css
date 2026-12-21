@@ -1,0 +1,1710 @@
+/* Regular website on a phone (<=900px): the same layout as the Xaman xApp.
+   Generated copies of the html.xapp layout rules, re-scoped to html:not(.xapp).mlike.
+   The class "mlike" is set only outside the xApp and only at phone widths (src/mobile-like.ts).
+   Wallet connect, Xaman sign dialog and the language switch stay as on the website.
+   Nothing here matches html.xapp, so the xApp itself is unchanged. */
+/* sizes-inputs.css:2 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .pay-row input {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+}
+/* sizes-inputs.css:7 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-trade input[name="size"],
+html:not(.xapp).mlike #settings-menu #tz-select,
+html:not(.xapp).mlike #interval-custom {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+}
+/* sizes-inputs.css:14 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-watch button[type="submit"] {
+  min-height: 40px;
+  min-width: 40px;
+}
+}
+/* sizes-quick-buttons.css:2 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .pay-chips button,
+html:not(.xapp).mlike .tf-chips button {
+  position: relative;
+}
+}
+/* sizes-quick-buttons.css:7 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .pay-chips button::after,
+html:not(.xapp).mlike .tf-chips button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: 40px;
+  transform: translate(-50%, -50%);
+}
+}
+/* sizes-orderbook-rows.css:2 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .dex-book .dex-lvl {
+  height: 40px;
+  min-height: 40px;
+  max-height: 40px;
+  line-height: 40px;
+}
+}
+/* sizes-pills-star-search.css:2 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .token-pill,
+html:not(.xapp).mlike .token-pill select {
+  min-height: 40px;
+  box-sizing: border-box;
+}
+}
+/* sizes-pills-star-search.css:8 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .watch-star {
+  position: relative;
+}
+}
+/* sizes-pills-star-search.css:12 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .watch-star::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+}
+}
+/* sizes-pills-star-search.css:22 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] .xapp-pair-search {
+  position: relative;
+}
+}
+/* sizes-pills-star-search.css:26 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] .xapp-pair-search::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+}
+}
+/* sizes-pills-star-search.css:36 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .xapp-chart-search {
+  min-height: 40px;
+}
+}
+/* sizes-pills-star-search.css:40 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-issuer a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 40px;
+  padding: 10px 0;
+  margin: -10px 0;
+}
+}
+/* sizes-pills-star-search.css:48 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #sym-modal-close {
+  min-width: 40px;
+  min-height: 40px;
+}
+}
+/* sizes-pills-star-search.css:53 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #sym-cats button {
+  min-height: 40px;
+  min-width: 40px;
+}
+}
+/* sizes-pills-star-search.css:58 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .sym-star {
+  width: 40px;
+  height: 40px;
+}
+}
+/* style.css:64 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .xapp-shell { display: contents; }
+}
+/* style.css:934 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .watch-mode-tabs {
+  display: none;
+}
+}
+/* style.css:1757 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #pair-btn.pair-search {
+  flex: 1 1 auto;
+  min-width: 8.75rem;
+  max-width: none;
+}
+}
+/* style.css:7051 */
+@media (max-width: 900px) {
+  @media (max-width: 500px) {
+  html:not(.xapp).mlike #xapp-tabs {
+    bottom: 0;
+  }
+  }
+}
+/* style.css:7984 */
+@media (max-width: 900px) {
+
+  @media (max-width: 900px) {
+
+  html:not(.xapp).mlike .wallet-pnl {
+    bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  }
+  }
+}
+/* style.css:8065 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #app {
+  height: 100%;
+  overflow-x: hidden;
+  background: var(--bg);
+}
+}
+/* style.css:8071 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #intro,
+html:not(.xapp).mlike #sign-gate,
+html:not(.xapp).mlike #phone-dock,
+html:not(.xapp).mlike .site-foot,
+html:not(.xapp).mlike #tool-rail,
+html:not(.xapp).mlike #tools-toggle {
+  display: none !important;
+}
+}
+/* style.css:8088 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="swap"] #sidebar .side-tabs,
+html:not(.xapp).mlike[data-mlike-tab="swap"] #sidebar .side-panels,
+html:not(.xapp).mlike[data-mlike-tab="swap"] #sidebar-head,
+html:not(.xapp).mlike #watch-wallet-demo,
+html:not(.xapp).mlike #watch-wallet,
+html:not(.xapp).mlike #alert-notify-btn,
+html:not(.xapp).mlike #alerts-panel .alert-notify-btn {
+  display: none !important;
+}
+}
+/* style.css:8098 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="swap"] #dex-panel {
+  display: flex !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+}
+/* style.css:8105 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #dex-foot,
+html:not(.xapp).mlike .dex-custody,
+html:not(.xapp).mlike #settings-privacy,
+html:not(.xapp).mlike #settings-terms,
+html:not(.xapp).mlike #settings-support {
+  display: none !important;
+}
+}
+/* style.css:8113 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike:has(#more-pop:not([hidden])) .toolbar {
+  overflow: visible;
+}
+}
+/* style.css:8117 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #more-pop:not([hidden]) {
+  z-index: 200;
+}
+}
+/* style.css:8121 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #more-pop:not([hidden]) #xapp-more-legal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+}
+/* style.css:8134 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-more-legal p {
+  margin: 0;
+}
+}
+/* style.css:8138 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .xapp-more-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+}
+/* style.css:8144 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-more-legal button {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+}
+/* style.css:8156 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #workspace {
+  min-height: 0;
+  height: auto;
+  flex: 1 1 auto;
+  padding-bottom: 0;
+}
+}
+/* style.css:8163 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-panel,
+html:not(.xapp).mlike .watch-row,
+html:not(.xapp).mlike .wallet-pnl,
+html:not(.xapp).mlike .dex-note,
+html:not(.xapp).mlike .dex-preview {
+  font-size: 16px;
+}
+}
+/* style.css:8172 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .pay-label,
+html:not(.xapp).mlike .pay-bal,
+html:not(.xapp).mlike .dex-form label,
+html:not(.xapp).mlike .dex-est,
+html:not(.xapp).mlike .dex-issuer,
+html:not(.xapp).mlike .hold-main,
+html:not(.xapp).mlike .hold-main strong,
+html:not(.xapp).mlike .hold-main p,
+html:not(.xapp).mlike .watch-sym,
+html:not(.xapp).mlike .watch-last,
+html:not(.xapp).mlike .acct-addr,
+html:not(.xapp).mlike .dex-spread,
+html:not(.xapp).mlike .book-card h3 {
+  font-size: 16px;
+}
+}
+/* style.css:8188 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-lvl {
+  font-size: 16px;
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  line-height: 28px;
+}
+}
+/* style.css:8196 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .home-legal {
+  font-size: 11px;
+}
+}
+/* style.css:8200 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .home-legal a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+}
+/* style.css:8212 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .watch-del,
+html:not(.xapp).mlike .wallet-share,
+html:not(.xapp).mlike .alert-toggle,
+html:not(.xapp).mlike #ind-labels button,
+html:not(.xapp).mlike .ind-label-stack button {
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 16px;
+}
+}
+/* style.css:8222 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .settings-live,
+html:not(.xapp).mlike #live-status {
+  display: none !important;
+}
+}
+/* style.css:8332 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .workspace-body {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+}
+/* style.css:8336 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-tabs {
+  display: flex;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  margin: 0;
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+  gap: 4px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+}
+/* style.css:8350 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-tabs button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 40px;
+  min-height: 44px;
+  background: transparent;
+  color: #94a3b8;
+  border: 0;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+}
+/* style.css:8367 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-tabs button.is-active,
+html:not(.xapp).mlike #xapp-tabs button.is-on {
+  color: #2dd4bf;
+}
+}
+/* style.css:8372 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-tabs button.is-on span {
+  box-shadow: inset 0 -2px 0 #14b8a6;
+}
+}
+/* style.css:8376 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-tabs {
+  background: #121826;
+  border-top: 1px solid #1f2937;
+}
+}
+/* style.css:8381 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] .wallet-pnl,
+html:not(.xapp).mlike[data-mlike-tab="pnl"] #sidebar,
+html:not(.xapp).mlike[data-mlike-tab="pnl"] .chart-column {
+  display: none !important;
+}
+}
+/* style.css:8387 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="pnl"] #dex-panel {
+  display: flex !important;
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  width: auto !important;
+  max-width: 100%;
+  overflow: auto;
+  overflow-x: hidden;
+  background: var(--panel);
+}
+}
+/* style.css:8437 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #sidebar {
+  display: contents !important;
+}
+}
+/* style.css:8441 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #sidebar > :not(#dex-panel) {
+  display: none !important;
+}
+}
+/* style.css:8445 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #dex-panel {
+  display: flex !important;
+  flex: 1 1 42%;
+  width: 100%;
+  min-height: 220px;
+  max-height: 46dvh;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+}
+/* style.css:8541 */
+@media (max-width: 900px) {
+
+  @media (max-width: 430px) {
+
+  html:not(.xapp).mlike #ohlc-legend.is-compact {
+    top: 42px;
+  }
+  }
+}
+/* style.css:8577 */
+@media (max-width: 900px) {
+
+  @media (max-width: 430px) {
+
+  html:not(.xapp).mlike #app {
+    padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  }
+  }
+}
+/* style.css:8607 */
+@media (max-width: 900px) {
+
+  @media (max-width: 430px) {
+
+  html:not(.xapp).mlike[data-mlike-tab="chart"] #sidebar {
+    display: contents !important;
+  }
+  }
+}
+/* style.css:8612 */
+@media (max-width: 900px) {
+
+  @media (max-width: 430px) {
+
+  html:not(.xapp).mlike[data-mlike-tab="chart"] #dex-panel {
+    display: flex !important;
+    position: relative;
+    order: 2;
+    width: auto;
+    max-width: calc(100% - 16px);
+    margin: 0 8px 10px;
+    min-height: 0;
+    max-height: none;
+    flex: 0 0 auto;
+    overflow: visible;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--panel) 96%, white 4%);
+  }
+  }
+}
+/* style.css:8629 */
+@media (max-width: 900px) {
+
+  @media (max-width: 430px) {
+
+  html:not(.xapp).mlike #xapp-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    min-height: 56px;
+    height: auto;
+    margin: 0;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    gap: 4px;
+    background: var(--bar);
+    border-top: 1px solid var(--border);
+  }
+  }
+}
+/* style.css:8646 */
+@media (max-width: 900px) {
+
+  @media (max-width: 430px) {
+
+  html:not(.xapp).mlike #xapp-tabs button {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 13px;
+    line-height: 16px;
+  }
+  }
+}
+/* style.css:8661 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .toolbar .icon-btn,
+html:not(.xapp).mlike .toolbar #lang-btn.icon-btn,
+html:not(.xapp).mlike .toolbar #settings-btn.icon-btn,
+html:not(.xapp).mlike .toolbar #more-btn,
+html:not(.xapp).mlike .toolbar #theme-quick,
+html:not(.xapp).mlike .toolbar #sidebar-btn,
+html:not(.xapp).mlike .dex-net button,
+html:not(.xapp).mlike .dex-seg button {
+  width: auto;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+}
+}
+/* style.css:8773 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike.xapp-signing #legal-overlay,
+html:not(.xapp).mlike.xapp-signing #more-pop,
+html:not(.xapp).mlike.xapp-signing #confirm-modal,
+html:not(.xapp).mlike.xapp-signing #settings-menu,
+html:not(.xapp).mlike.xapp-signing #xapp-tabs,
+html:not(.xapp).mlike.xapp-signing #mobile-nav {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+}
+/* style.css:8785 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike {
+  --xapp-top: calc(52px + env(safe-area-inset-top, 0px));
+  --xapp-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+}
+/* style.css:8790 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike,
+html:not(.xapp).mlike body,
+html:not(.xapp).mlike #app,
+html:not(.xapp).mlike #workspace {
+  overflow: hidden;
+  max-width: 100%;
+}
+}
+/* style.css:8798 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .toolbar {
+  padding-top: env(safe-area-inset-top, 0px);
+  box-sizing: border-box;
+}
+}
+/* style.css:8804 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .field-pair,
+html:not(.xapp).mlike #pair-btn.pair-search {
+  display: none !important;
+}
+}
+/* style.css:8809 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike:not([data-mlike-tab="chart"]) .toolbar {
+  display: none !important;
+}
+}
+/* style.css:8813 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar .brand,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar .terminal-badge,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar .node-status,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar #watch-wallet,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar #candle-eta,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar #prepost-btn,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar #chart-type-wrap,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar #ind-btn {
+  display: none !important;
+}
+}
+/* style.css:8825 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #sheet-card {
+  cursor: pointer;
+}
+}
+/* style.css:8829 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #sym-modal {
+  top: var(--xapp-top);
+  bottom: var(--xapp-bottom);
+}
+}
+/* style.css:8834 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #sym-modal .sym-modal-box {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+}
+}
+/* style.css:8844 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #workspace,
+html:not(.xapp).mlike .workspace-body,
+html:not(.xapp).mlike #app {
+  overflow: hidden !important;
+}
+}
+/* style.css:8850 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #app #sidebar {
+  display: block !important;
+  position: static !important;
+  overflow: visible !important;
+  height: 0 !important;
+  width: 0 !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+}
+/* style.css:8863 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #app .chart-column,
+html:not(.xapp).mlike #app #dex-panel,
+html:not(.xapp).mlike #app #side-watch,
+html:not(.xapp).mlike #app #sidebar-head,
+html:not(.xapp).mlike #app .side-tabs,
+html:not(.xapp).mlike #app #side-draw,
+html:not(.xapp).mlike #app #alerts-panel,
+html:not(.xapp).mlike #app #wallet-pnl,
+html:not(.xapp).mlike #app .site-foot {
+  display: none !important;
+}
+}
+/* style.css:8875 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #app #sidebar > .side-panels:not(#dex-panel) {
+  display: block !important;
+  height: 0 !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+}
+/* style.css:8885 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .chart-column,
+html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="activity"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="tokens"] #app #sidebar #side-watch,
+html:not(.xapp).mlike[data-mlike-tab="stars"] #app #sidebar #side-watch {
+  display: flex !important;
+  flex-direction: column;
+  position: fixed !important;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: var(--xapp-top);
+  bottom: var(--xapp-bottom);
+  width: auto !important;
+  max-width: 100% !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 0 12px !important;
+  overflow: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border: 0 !important;
+  border-radius: 0 !important;
+  pointer-events: auto;
+}
+}
+/* style.css:8915 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #app .site-foot {
+  display: flex !important;
+  position: fixed;
+  z-index: 56;
+  left: 0;
+  right: 0;
+  bottom: var(--xapp-bottom);
+  justify-content: center;
+  align-items: center;
+  margin: 0;
+  padding: 0 8px;
+  min-height: 40px;
+  background: var(--bar);
+  border-top: 1px solid var(--border);
+}
+}
+/* style.css:8931 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #app .site-foot > :not(.home-legal) {
+  display: none !important;
+}
+}
+/* style.css:8935 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #app .site-foot > .home-legal {
+  display: flex !important;
+  flex-basis: auto;
+}
+}
+/* style.css:8940 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .chart-column,
+html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="activity"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="tokens"] #app #sidebar #side-watch,
+html:not(.xapp).mlike[data-mlike-tab="stars"] #app #sidebar #side-watch {
+  bottom: calc(var(--xapp-bottom) + 44px);
+}
+}
+/* style.css:8948 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="tokens"] #app #watchlist,
+html:not(.xapp).mlike[data-mlike-tab="stars"] #app #watchlist {
+  display: flex !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+}
+/* style.css:8956 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .chart-column #charts,
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .chart-column #chart-wrap {
+  flex: 1 1 auto;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+}
+/* style.css:8964 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .wallet-pnl,
+html:not(.xapp).mlike #asset-strip,
+html:not(.xapp).mlike #interval-strip,
+html:not(.xapp).mlike .site-foot {
+  display: none !important;
+}
+}
+/* style.css:8972 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #app #wallet-pnl.is-in-account {
+  display: block !important;
+  position: static !important;
+  max-height: none !important;
+  overflow: visible !important;
+  font-size: 16px;
+}
+}
+/* style.css:8980 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #wallet-pnl.is-in-account .pnl-curve {
+  max-width: 100%;
+  height: auto;
+}
+}
+/* style.css:8985 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #wallet-pnl.is-in-account .pnl-ranges button {
+  min-height: 40px;
+  min-width: 48px;
+}
+}
+/* style.css:8990 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-tabs button {
+  min-width: 0;
+  font-size: 11px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+}
+/* style.css:8997 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #xapp-tabs button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+}
+/* style.css:9004 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-form input,
+html:not(.xapp).mlike .dex-form select,
+html:not(.xapp).mlike .slip-edit input,
+html:not(.xapp).mlike .trade-form input,
+html:not(.xapp).mlike .trade-form select {
+  font-size: 16px;
+}
+}
+/* style.css:9012 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .pay-row input {
+  font-size: 28px;
+}
+}
+/* style.css:9016 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike input,
+html:not(.xapp).mlike textarea,
+html:not(.xapp).mlike select {
+  scroll-margin-top: calc(var(--xapp-top, 60px) + 12px);
+  scroll-margin-bottom: calc(var(--xapp-bottom, 140px) + 24px);
+}
+}
+/* style.css:9023 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="activity"] #app #dex-panel {
+  padding-top: 8px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+}
+}
+/* style.css:9029 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .acct-pills {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  overflow: hidden;
+  width: 100%;
+}
+}
+/* style.css:9036 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .acct-pills button {
+  flex: none;
+  min-width: 0;
+  width: 100%;
+  padding: 6px 2px;
+  font-size: 10px;
+}
+}
+/* style.css:9044 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-watch,
+html:not(.xapp).mlike .dex-watch label {
+  min-width: 0;
+  max-width: 100%;
+}
+}
+/* style.css:9050 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-form.dex-watch input[name="addr"] {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+  letter-spacing: -0.04em;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+}
+/* style.css:9059 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel {
+  bottom: calc(var(--xapp-bottom) + 44px) !important;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+}
+}
+/* style.css:9069 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] .xapp-chart-search {
+  display: flex;
+  flex: 0 0 auto;
+  width: calc(100% - 16px);
+  max-width: none;
+  margin: 8px 8px 0;
+  min-height: 36px;
+}
+}
+/* style.css:9078 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] .sheet-card {
+  flex: 0 0 auto;
+}
+}
+/* style.css:9082 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] .xapp-pair-search {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+}
+}
+/* style.css:9096 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .chart-column {
+  overflow: hidden !important;
+}
+}
+/* style.css:9100 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #charts,
+html:not(.xapp).mlike[data-mlike-tab="chart"] #chart-wrap,
+html:not(.xapp).mlike[data-mlike-tab="chart"] #chart {
+  flex: 1 1 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+}
+/* style.css:9109 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #chart-wrap,
+html:not(.xapp).mlike[data-mlike-tab="chart"] #chart {
+  height: 100% !important;
+}
+}
+/* style.css:9114 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #dex-panel {
+  display: none !important;
+}
+}
+/* style.css:9118 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="activity"] .dex-tabs {
+  display: none !important;
+}
+}
+/* style.css:9122 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="trade"] [data-dex-tab="account"] {
+  display: none !important;
+}
+}
+/* style.css:9127 */
+@media (max-width: 900px) {
+  @media (max-width: 430px) {
+  html:not(.xapp).mlike .toolbar {
+    height: auto;
+    min-height: calc(52px + env(safe-area-inset-top, 0px));
+  }
+  }
+}
+/* style.css:9132 */
+@media (max-width: 900px) {
+
+  @media (max-width: 430px) {
+
+  html:not(.xapp).mlike #app {
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  }
+}
+/* style.css:9379 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #dex-body,
+html:not(.xapp).mlike #dex-panel {
+  overscroll-behavior-y: contain;
+}
+}
+/* style.css:9391 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .site-foot .xapp-foot-affiliation {
+  display: block;
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 4px 4px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+}
+/* style.css:9402 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike:not([data-mlike-tab="chart"]) #app .site-foot {
+  display: none !important;
+}
+}
+/* style.css:9406 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .site-foot {
+  flex-wrap: wrap;
+}
+}
+/* style.css:9410 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .chart-column {
+  bottom: calc(var(--xapp-bottom) + max(44px, var(--xapp-foot, 44px))) !important;
+}
+}
+/* style.css:9414 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="activity"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="tokens"] #app #sidebar #side-watch,
+html:not(.xapp).mlike[data-mlike-tab="stars"] #app #sidebar #side-watch {
+  bottom: var(--xapp-bottom) !important;
+}
+}
+/* style.css:9668 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #ind-modal {
+  z-index: 70;
+}
+}
+/* style.css:9717 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #ind-active .ind-active-remove {
+  min-width: 40px;
+  min-height: 40px;
+}
+}
+/* style.css:9797 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-pos-yield .xdefi-yield-title,
+html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-pos-yield .xdefi-yield-row.xdefi-pos-profit strong,
+html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-pos-yield .xdefi-yield-row.xdefi-pos-apr strong,
+html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-acct-yield { color: #0f766e; }
+}
+/* style.css:9826 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-apy-badge strong, html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-split b, html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-pool-pill small, html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-badge.is-native, html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-status.is-ready { color: #0f766e; }
+}
+/* style.css:9830 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-amount .pay-row input { color: var(--text); }
+}
+/* style.css:9859 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-acct-val, html:not(.xapp).mlike[data-xapp-style="light"] .xdefi-route-best { color: #0f766e; }
+}
+/* style.css:9881 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style] .chart-view-switch { background: var(--panel); border-color: var(--border); }
+}
+/* style.css:9882 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style] .chart-view-switch button { color: var(--muted); }
+}
+/* style.css:9883 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style] .chart-view-switch button.is-on { background: #14b8a6; color: #041311; }
+}
+/* style.css:9884 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style="light"] .chart-view-switch { background: #eef1f7; }
+}
+/* style.css:9908 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-mlike-tab="chart"] #watch-wallet,
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar #watch-wallet {
+  display: inline-flex !important;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: none;
+  overflow: visible;
+  order: 20;
+  margin-left: auto;
+}
+}
+/* style.css:9919 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-mlike-tab="chart"] .toolbar-left > #intervals {
+  order: -1;
+  margin-right: auto;
+}
+}
+/* style.css:9923 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #watch-wallet .watch-wallet-field,
+html:not(.xapp).mlike #watch-wallet .load-menu-wrap,
+html:not(.xapp).mlike #watch-wallet #watch-load-menu {
+  display: none !important;
+}
+}
+/* style.css:9928 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #watch-wallet #watch-wallet-marks {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 8px;
+  font-size: 16px;
+  line-height: 1;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+}
+/* style.css:9945 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .toolbar #more-btn {
+  display: none !important;
+}
+}
+/* style.css:9948 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #settings-menu #xapp-more-legal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+}
+/* style.css:9961 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #settings-menu #xapp-more-legal button {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+}
+}
+/* style.css:9966 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #settings-menu #more-body {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 12px 4px;
+}
+}
+/* style.css:9978 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #settings-menu .settings-layout {
+  display: none !important;
+}
+}
+/* style.css:9988 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .chart-view-switch button { position: relative; }
+}
+/* style.css:9989 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .chart-view-switch button::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 40px; transform: translateY(-50%); }
+}
+/* style.css:9995 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #xapp-tabs {
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+  /* Give the side inset back to the labels so "Aktywność" is not cut to "Aktywno…" at 360 px. */
+  gap: 0;
+}
+}
+/* style.css:10001 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #xapp-tabs button {
+  padding-left: 0;
+  padding-right: 0;
+}
+}
+/* style.css:10007 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .watch-dir-label {
+  padding-left: max(28px, env(safe-area-inset-left, 0px));
+  padding-right: max(28px, env(safe-area-inset-right, 0px));
+}
+}
+/* style.css:10013 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .toolbar {
+  padding-left: max(22px, env(safe-area-inset-left, 0px));
+  padding-right: max(18px, env(safe-area-inset-right, 0px));
+}
+}
+/* style.css:10021 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .watch-mode-tabs {
+  display: flex;
+}
+}
+/* sizes-handel-kurs-footer.css:2 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="activity"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="tokens"] #app #sidebar #side-watch,
+html:not(.xapp).mlike[data-mlike-tab="stars"] #app #sidebar #side-watch {
+  bottom: calc(var(--xapp-bottom) + max(44px, var(--xapp-foot, 44px))) !important;
+}
+}
+/* sizes-keep-look.css:2 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .pay-row input,
+html:not(.xapp).mlike .dex-trade input[name="size"],
+html:not(.xapp).mlike #settings-menu #tz-select,
+html:not(.xapp).mlike #interval-custom {
+  position: relative;
+}
+}
+/* sizes-keep-look.css:10 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .pay-row input,
+html:not(.xapp).mlike .dex-trade input[name="size"],
+html:not(.xapp).mlike #settings-menu #tz-select,
+html:not(.xapp).mlike #interval-custom {
+  min-height: 0;
+}
+}
+/* sizes-keep-look.css:17 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-book .dex-lvl {
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  line-height: 28px;
+}
+}
+/* sizes-keep-look.css:24 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .token-pill,
+html:not(.xapp).mlike .token-pill select {
+  min-height: 0;
+}
+}
+/* sizes-keep-look.css:29 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .xapp-chart-search {
+  min-height: 36px;
+}
+}
+/* sizes-keep-look.css:33 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #sym-modal-close {
+  min-width: 0;
+  min-height: 0;
+}
+}
+/* sizes-keep-look.css:38 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike #sym-cats button {
+  min-height: 0;
+  min-width: 0;
+}
+}
+/* sizes-keep-look.css:43 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .sym-star {
+  width: 28px;
+  height: 28px;
+}
+}
+/* sizes-keep-look.css:48 */
+@media (max-width: 900px) {
+
+html:not(.xapp).mlike .dex-watch button[type="submit"] {
+  min-height: 0;
+  min-width: 0;
+}
+}
+/* sizes-keep-look.css:54 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="activity"] #app #dex-panel,
+html:not(.xapp).mlike[data-mlike-tab="tokens"] #app #sidebar #side-watch,
+html:not(.xapp).mlike[data-mlike-tab="stars"] #app #sidebar #side-watch {
+  bottom: var(--xapp-bottom) !important;
+}
+}
+/* sizes-keep-look.css:62 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .sym-star,
+html:not(.xapp).mlike #sym-modal-close,
+html:not(.xapp).mlike #sym-cats button,
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .xapp-chart-search,
+html:not(.xapp).mlike #amm-pools-switch button,
+html:not(.xapp).mlike button.token-pill,
+html:not(.xapp).mlike span.token-pill,
+html:not(.xapp).mlike .swap-slip-field,
+html:not(.xapp).mlike .dex-watch button[type="submit"] {
+  position: relative;
+}
+}
+/* sizes-keep-look.css:73 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .sym-star::after,
+html:not(.xapp).mlike #sym-modal-close::after,
+html:not(.xapp).mlike #sym-cats button::after,
+html:not(.xapp).mlike[data-mlike-tab="chart"] #app .xapp-chart-search::after,
+html:not(.xapp).mlike #amm-pools-switch button::after,
+html:not(.xapp).mlike button.token-pill::after,
+html:not(.xapp).mlike span.token-pill::after,
+html:not(.xapp).mlike .swap-slip-field::after,
+html:not(.xapp).mlike .dex-watch button[type="submit"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: max(100%, 40px);
+  transform: translate(-50%, -50%);
+}
+}
+/* sizes-keep-look.css:92 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #scale-btns .scale-mode-btn::before {
+  top: auto;
+  bottom: 0;
+  transform: translate(-50%, 0);
+}
+}
+/* sizes-keep-look.css:99 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .pay-row input {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-top: -3px;
+  margin-bottom: -3px;
+  box-sizing: border-box;
+  min-height: 40px;
+}
+}
+/* sizes-keep-look.css:109 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #sym-cats.sym-tabs {
+  overflow: visible;
+}
+}
+/* sizes-keep-look.css:114 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .token-pill select,
+html:not(.xapp).mlike[data-xapp-style] .token-pill select,
+html:not(.xapp).mlike #settings-menu #tz-select,
+html:not(.xapp).mlike #settings-menu #xapp-style-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 30px;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4.2 6 8.2 10 4.2' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+}
+/* sizes-keep-look.css:125 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .token-pill select,
+html:not(.xapp).mlike[data-xapp-style] .token-pill select {
+  background-position: right 9px center;
+}
+}
+/* sizes-keep-look.css:129 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike #settings-menu #tz-select,
+html:not(.xapp).mlike #settings-menu #xapp-style-select {
+  background-position: right 10px center;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4.2 6 8.2 10 4.2' fill='none' stroke='%23e5e7eb' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+}
+/* sizes-keep-look.css:134 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style="light"] .token-pill select,
+html:not(.xapp).mlike[data-xapp-style="light"] #settings-menu #tz-select,
+html:not(.xapp).mlike[data-xapp-style="light"] #settings-menu #xapp-style-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4.2 6 8.2 10 4.2' fill='none' stroke='%23212529' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+}
+/* sizes-keep-look.css:140 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .pay-row input {
+  height: 40px;
+}
+}
+/* sizes-keep-look.css:178 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .dex-pair-pick {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+}
+/* sizes-keep-look.css:183 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike .dex-pair-pick::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 40px);
+  height: max(100%, 40px);
+  transform: translate(-50%, -50%);
+}
+}
+/* sizes-keep-look.css:195 */
+@media (max-width: 900px) {
+html:not(.xapp).mlike[data-xapp-style] button.token-pill:hover {
+  background: var(--bg);
+}
+}
+
+/* Own bottom tab bar for the regular phone website (a copy of the xApp tab bar). */
+#mlike-tabs {
+  display: none;
+}
+@media (max-width: 900px) {
+  html:not(.xapp).mlike #mlike-tabs {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    margin: 0;
+    gap: 0;
+    background: #121826;
+    border-top: 1px solid #1f2937;
+    padding: 4px max(20px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+  }
+  html:not(.xapp).mlike #mlike-tabs button {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 44px;
+    background: transparent;
+    color: #94a3b8;
+    border: 0;
+    padding: 6px 0;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  html:not(.xapp).mlike #mlike-tabs button.is-on {
+    color: #2dd4bf;
+  }
+  html:not(.xapp).mlike #mlike-tabs button.is-on span {
+    box-shadow: inset 0 -2px 0 #14b8a6;
+  }
+  html:not(.xapp).mlike #mlike-tabs button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html:not(.xapp).mlike #mobile-nav,
+  html:not(.xapp).mlike #phone-dock {
+    display: none !important;
+  }
+}
+
+/* Language choice on the phone website: the existing Language select (.field-lang) is shown inside Settings.
+   The xApp has no language switch because its language follows Xaman. */
+@media (max-width: 900px) {
+  html:not(.xapp).mlike .toolbar-right #lang-wrap,
+  html:not(.xapp).mlike .toolbar #lang-wrap {
+    display: none !important;
+  }
+  html:not(.xapp).mlike #settings-menu .field-lang {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 4px;
+  }
+  html:not(.xapp).mlike #settings-menu .field-lang #lang-select {
+    min-height: 40px;
+    min-width: 140px;
+    font-size: 16px;
+  }
+}
+
+/* Handel on the phone website: tighter vertical spacing, so "Podpisz w Xaman" fits above the bottom tab bar
+   although the website keeps the XRPL/Xahau switch and "Połącz Xaman" row that the xApp does not have. */
+@media (max-width: 900px) {
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .dex-head {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .dex-net button {
+    height: 32px;
+    min-height: 32px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel #xaman-btn {
+    min-height: 32px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .dex-pair {
+    padding-top: 2px;
+    padding-bottom: 4px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .dex-tabs {
+    padding-top: 2px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .dex-tabs button {
+    min-height: 36px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel #dex-body {
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .trade-side,
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .trade-mode {
+    margin-bottom: 4px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .trade-side button,
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .trade-mode button {
+    min-height: 34px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .pay-stack {
+    gap: 10px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .pay-card {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .flip-btn {
+    margin-top: -25px;
+    margin-bottom: -25px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .trade-sum {
+    margin-top: 6px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .trade-sum div {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  html:not(.xapp).mlike[data-mlike-tab="trade"] #app #dex-panel .dex-sign-main {
+    margin-top: 8px;
+  }
+}

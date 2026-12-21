@@ -88,6 +88,7 @@ import { initDexPanel, type DexPanelApi } from './dex/panel';
 import { initWatchWallet, syncWalletChartNow } from './dex/wallet-ui';
 import { initWalletMenu } from './dex/wallets';
 import { initXappChrome, xappActive } from './dex/xapp';
+import { initMobileLike } from './mobile-like';
 import { accountScope, setAccountScope } from './dex/account-scope';
 import { onXamanChange, onXappLedger, currentXappLedger } from './dex/xaman';
 import { prepareApiBase } from './config';
@@ -3066,6 +3067,7 @@ function initChartChrome(): void {
 
 initChartChrome();
 initXappChrome();
+initMobileLike();
 // The Xaman user store restored saved data after this page read localStorage: re-read what can change in place.
 document.addEventListener('opencharts:xapp-hydrated', (ev) => {
   if (!xappActive() || (ev as CustomEvent<{ restored?: boolean }>).detail?.restored !== true) return;
