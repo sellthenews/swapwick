@@ -443,7 +443,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const sheetSym = document.querySelector<HTMLElement>('#sheet-sym');
       if (sheetSym && sheetSym.textContent !== pairName) sheetSym.textContent = pairName;
     }
-    pairEl.innerHTML = `<button type="button" class="dex-pair-pick" data-pick-pair aria-haspopup="dialog" aria-label="${escapeHtml(`${pairName} · ${t('toolbar.searchField')}`)}"><strong>${escapeHtml(pairName)}</strong><span class="chev" aria-hidden="true">▾</span></button> ${headBadge} <span class="dex-muted">${ledger === 'xahau' ? 'Xahau' : 'XRPL'}</span>${badges.join('')}`;
+    pairEl.innerHTML = `<strong class="dex-pair-name">${escapeHtml(pairName)}</strong> ${headBadge} <span class="dex-muted">${ledger === 'xahau' ? 'Xahau' : 'XRPL'}</span>${badges.join('')}`;
   }
 
   /* ---------------- data ---------------- */
@@ -4380,11 +4380,6 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (!form) return;
       const kind = form.dataset.dexForm ?? '';
       if (kind === 'trade' || kind === 'swap') void runMainSign(kind, form);
-      return;
-    }
-    if (el.closest('[data-pick-pair]')) {
-      // Same action as the pair search button: open the pair picker.
-      document.querySelector<HTMLButtonElement>('#pair-btn')?.click();
       return;
     }
     const net = el.closest<HTMLElement>('[data-dex-net]');

@@ -49,10 +49,10 @@ test('Swap/Trade token list: the same currency + issuer is listed once even when
   assert.ok(panel.includes("return (a.issuer ?? '') === (b.issuer ?? '') && code(a).toUpperCase() === code(b).toUpperCase();"));
 });
 
-test('the pair name in the Trade/Swap header is a button that opens the pair picker', () => {
-  assert.match(panel, /<button type="button" class="dex-pair-pick" data-pick-pair aria-haspopup="dialog"/);
-  const click = panel.slice(panel.indexOf("if (el.closest('[data-pick-pair]')) {"));
-  assert.match(click.slice(0, 300), /document\.querySelector<HTMLButtonElement>\('#pair-btn'\)\?\.click\(\);/);
+test('the pair name in the Trade/Swap header is plain text, with no arrow and nothing to open', () => {
+  assert.match(panel, /<strong class="dex-pair-name">\$\{escapeHtml\(pairName\)}<\/strong>/);
+  assert.doesNotMatch(panel, /class="dex-pair-pick"/);
+  assert.doesNotMatch(panel, /data-pick-pair/);
 });
 
 test('40x40 touch areas cover the new Trade pill buttons and the header pair button', () => {
