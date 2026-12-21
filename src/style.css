@@ -9939,6 +9939,46 @@ html.xapp #watch-wallet #watch-wallet-marks {
   white-space: nowrap;
 }
 
+/* Mateusz 21.12: in the xApp the contents of the More sheet (independence note, Support / Privacy /
+   Terms, chart type, countdown, indicators) move into Settings. The three-dots More button is hidden
+   in the xApp only; on the phone website it still opens More. Look of the moved items is unchanged. */
+html.xapp .toolbar #more-btn {
+  display: none !important;
+}
+html.xapp #settings-menu #xapp-more-legal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+/* Keep the Support / Privacy / Terms links in one row, as they were in the More sheet. */
+html.xapp #settings-menu #xapp-more-legal button {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+}
+html.xapp #settings-menu #more-body {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 12px 4px;
+}
+
+/* Mateusz 21.12: hide the Layout row (1 / 2 / 4) in Settings on phones and in the xApp; desktop keeps it. */
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  #settings-menu .settings-layout {
+    display: none !important;
+  }
+}
+html.xapp #settings-menu .settings-layout {
+  display: none !important;
+}
+
 /* Chart | Book switch on phones and in the Xaman xApp: 40 px tall touch area via a transparent ::before.
    The visible pill, padding and font-size stay the same. */
 @media (max-width: 900px) {

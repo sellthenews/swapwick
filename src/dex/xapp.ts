@@ -221,6 +221,18 @@ export function initXappChrome(): void {
   // (only the header and close button show). Moving it to <body> keeps it full screen.
   const settings = document.querySelector<HTMLElement>('#settings-menu');
   if (settings) document.body.append(settings);
+  // Mateusz 21.12: everything from the More sheet moves into Settings in the xApp (independence note,
+  // Support / Privacy / Terms, and the parked chart type, countdown and indicators). The source-code
+  // link is already in Settings, so the copy in More stays behind with the hidden More sheet.
+  if (settings) {
+    const legal = document.querySelector<HTMLElement>('#xapp-more-legal');
+    const moreBody = document.querySelector<HTMLElement>('#more-body');
+    const anchor = settings.querySelector('#live-status') ?? settings.querySelector('#settings-source');
+    if (anchor) {
+      if (legal) anchor.before(legal);
+      if (moreBody) anchor.before(moreBody);
+    }
+  }
   root.dataset.theme = 'swapwick';
   document.querySelector('#xapp-tabs')?.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-xapp-panel]');

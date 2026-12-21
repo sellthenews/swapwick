@@ -447,6 +447,12 @@ export function openIndicatorModal(onAdd: (kind: IndicatorKind, presetId?: strin
     more.hidden = true;
     document.querySelector('#more-btn')?.setAttribute('aria-expanded', 'false');
   }
+  // In the xApp the Indicators button lives in Settings; close that sheet so the window is not covered.
+  const settings = document.querySelector<HTMLElement>('#settings-menu');
+  if (settings && !settings.hidden && settings.querySelector('#ind-btn')) {
+    settings.hidden = true;
+    document.querySelector('#settings-btn')?.setAttribute('aria-expanded', 'false');
+  }
   modalEls.modal.hidden = false;
   modalEls.search.value = '';
   indTab = 'all';
