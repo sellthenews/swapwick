@@ -7796,6 +7796,7 @@ textarea,
   .ord-tr > :nth-child(6) { grid-area: dist; justify-self: end; font-size: 10px; }
   .ord-tr > :nth-child(7) { grid-area: cancel; justify-self: end; }
   .ord-tr .ord-get b { font-size: 20px; }
+  .ord-th { display: none; }
 }
 
 .hold-card {
@@ -9960,4 +9961,16 @@ html.xapp #xapp-tabs {
 html.xapp #xapp-tabs button {
   padding-left: 0;
   padding-right: 0;
+}
+
+/* Rounded screen corners: the empty Ulubione line starts too close to the top-left curve. */
+html.xapp .watch-dir-label {
+  padding-left: max(28px, env(safe-area-inset-left, 0px));
+  padding-right: max(28px, env(safe-area-inset-right, 0px));
+}
+
+/* Rounded top corners can cover the interval picker on the chart. */
+html.xapp .toolbar {
+  padding-left: max(22px, env(safe-area-inset-left, 0px));
+  padding-right: max(18px, env(safe-area-inset-right, 0px));
 }

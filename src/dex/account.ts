@@ -276,9 +276,18 @@ export async function fetchHistory(ledger: LedgerId, account: string, limit = HI
       summary = delivered ? `${tx.Destination === account ? '←' : '→'} ${fmtAmount(delivered, n.native)}` : '';
     } else if (type === 'TrustSet') {
       const lim = tx.LimitAmount as { currency?: string; value?: string } | undefined;
-      summary = lim ? `${decodeXrplCurrency(lim.currency ?? '')} ${lim.value}` : '';
+      if (!lim) summary = '';
+      else {
+        const raw = Number(lim.value);
+        const limit = Number.isFinite(raw) && raw >= 1e15 ? 'max' : (lim.value ?? '');
+        summary = `${decodeXrplCurrency(lim.currency ?? '')} · limit ${limit}`;
+      }
     } else if (type === 'OfferCancel') summary = `#${tx.OfferSequence}`;
-    else summary = fmtAmount(tx.Amount as LedgerAmount, n.native);
+    else {
+      const a = fmtAmount(tx.Amount as LedgerAmount, n.native);
+      const b = tx.Amount2 ? fmtAmount(tx.Amount2 as LedgerAmount, n.native) : '';
+      summary = [a, b].filter(Boolean).join(' + ');
+    }
     rows.push({
       hash: String(item.hash ?? tx.hash ?? ''),
       type,

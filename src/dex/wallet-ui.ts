@@ -7,6 +7,8 @@ import { escapeHtml } from '../html';
 import { t } from '../i18n';
 import { pinNativeFirst, isNativeCode } from './native-first';
 import { decodeXrplCurrency } from '../sources/ledger-tokens';
+import { isLpCurrency, LP_LABEL_EVENT, lpTokenLabel } from './lp-label';
+import { getLang } from '../i18n';
 import { drawFlexCard, flexCaption, xIntentUrl, type FlexCard } from './share-card';
 import { openXappBrowser } from './xaman';
 import { clearWatchedAddresses } from './account-scope';
@@ -97,6 +99,10 @@ export function initWatchWallet(opts: {
   const walletPanel = panel;
   walletInput.value = '';
 
+  window.addEventListener(LP_LABEL_EVENT, () => {
+    const status = document.querySelector('#wallet-pnl-note');
+    render(status?.textContent ?? '');
+  });
   let showMarks = localStorage.getItem(MARKS_KEY) !== 'off';
   let pnlRange: PnlRange = '30d';
   walletPanel.addEventListener('click', (ev) => {
@@ -225,7 +231,10 @@ export function initWatchWallet(opts: {
     );
     const rows = tokens.map((row) => {
       const pnl = row.realizedXrp + row.unrealizedXrp;
-      const code = /^[0-9A-Fa-f]{40}$/.test(row.currency) ? decodeXrplCurrency(row.currency) : row.currency;
+      const decoded = /^[0-9A-Fa-f]{40}$/.test(row.currency) ? decodeXrplCurrency(row.currency) : row.currency;
+      const code = isLpCurrency(row.currency) || isLpCurrency(decoded)
+        ? lpTokenLabel(pnlNet === 'xahau' ? 'xahau' : 'xrpl', row.issuer)
+        : decoded;
       const id = pnlTokenIconId(pnlLedger(), row.currency, row.issuer);
       return `<div class="pnl-token"><span class="pnl-token-name">${assetIconHtml('dex', id, code)}<strong>${escapeHtml(code)}</strong></span><strong class="${toneOf(pnl)}">${signed(pnl)} ${nativeUnit()}</strong></div>`;
     }).join('');
@@ -307,9 +316,12 @@ export function initWatchWallet(opts: {
         if (ticket !== seq) return;
         engine = next;
         publishPnl(next);
-        const tail = next.partial ? ' Older history is still loading.' : '';
-        const est = next.usdEstimated ? ' Some USD figures are estimated from the on-ledger XRP/RLUSD rate.' : '';
-        render(`${next.transactions} transactions.${tail}${est} Read-only.`);
+        const pl = getLang() === 'pl';
+        const tail = next.partial ? (pl ? ' Starsza historia jeszcze się wczytuje.' : ' Older history is still loading.') : '';
+        const est = next.usdEstimated ? (pl ? ' Część kwot w USD jest szacowana z kursu XRP/RLUSD w ledgerze.' : ' Some USD figures are estimated from the on-ledger XRP/RLUSD rate.') : '';
+        render(pl
+          ? `${next.transactions} transakcji.${tail}${est} Tylko odczyt.`
+          : `${next.transactions} transactions.${tail}${est} Read-only.`);
         opts.onLayout?.();
       },
       {

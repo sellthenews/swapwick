@@ -54,6 +54,7 @@ import {
 } from './slippage';
 import { priceImpactPct, protectivePrice, swapOffer, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
 import { AMM_LP_CURRENCY_RE, accountAmmLpLines, formatLpShare, lpPoolFromAmmInfo, lpPoolPairId, lpSharePct, type LpPoolInfo, type PoolAsset } from './account-amm-pools';
+import { rememberLpTokenLabel } from './lp-label';
 import { clearWatchedAddresses } from './account-scope';
 import { cancelOfferSummary, formatDistancePct, groupOrders, type OrderGroup, type OrderOffer, type PricedOrder } from './order-groups';
 import { computePnl, limitSellProfit, parseWalletTx, unrealizedFromHoldings, xrpPerTokenFromOffers, bookTouchFromOffers, markFromTouch, WIDE_SPREAD, type CostLot, type LimitSell, type ParsedWalletTx, type PnlReport } from './wallet-pnl';
@@ -395,7 +396,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   /** Pool pair name of an LP token, e.g. "XRP / RLUSD", once amm_info answered. */
   function lpPairName(ammAccount: string): string {
     const pool = lpPoolCache.get(lpPoolKey(ammAccount)) ?? null;
-    return pool ? `${code(pool.assets[0])} / ${code(pool.assets[1])}` : '';
+    if (!pool) return '';
+    const name = `LP-${code(pool.assets[0])}/${code(pool.assets[1])}`;
+    rememberLpTokenLabel(ledger, ammAccount, code(pool.assets[0]), code(pool.assets[1]));
+    return name;
   }
 
   function paintPair(): void {
@@ -1840,9 +1844,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (quoteEl && poolReceipt) {
       quoteEl.textContent = t('dex.poolReceipt');
     } else if (quoteEl && !onChartPair) {
-      quoteEl.textContent = unit != null ? 'Book price: ' + fmt(unit, 8) + ' ' + code(mQuote) + ' / ' + code(mBase) : swapBook ? 'Book price: —' : 'Book price: ' + t('dex.loading');
+      const bookWord = getLang() === 'pl' ? 'Cena z księgi' : 'Book price';
+      quoteEl.textContent = unit != null ? bookWord + ': ' + fmt(unit, 8) + ' ' + code(mQuote) + ' / ' + code(mBase) : swapBook ? bookWord + ': —' : bookWord + ': ' + t('dex.loading');
     } else if (quoteEl) {
-      quoteEl.textContent = unit != null ? `Book price: ${fmt(unit, 8)} ${code(quote)} / ${code(base)}` : book ? 'Book price: —' : 'Book price: loading';
+      const bookWord = getLang() === 'pl' ? 'Cena z księgi' : 'Book price';
+      quoteEl.textContent = unit != null ? `${bookWord}: ${fmt(unit, 8)} ${code(quote)} / ${code(base)}` : book ? `${bookWord}: —` : `${bookWord}: ${getLang() === 'pl' ? 'wczytywanie' : 'loading'}`;
     }
     // Rate and price impact only. Xaman shows the network fee in its own sign sheet.
     const line = (label: string, value: string) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
@@ -2654,11 +2660,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const isLp = lpLines.includes(line);
       const lpPool = isLp ? lpPoolCache.get(lpPoolKey(line.issuer ?? '')) ?? null : undefined;
       const name = lpPool
-        ? `${code(lpPool.assets[0])} / ${code(lpPool.assets[1])}`
+        ? `LP-${code(lpPool.assets[0])}/${code(lpPool.assets[1])}`
         : isLp
-          ? `LP · ${short(line.issuer ?? '')}`
+          ? 'LP'
           : decodeXrplCurrency(line.currency);
-      const px = priceOf(name, line.issuer ?? '');
+      const px = isLp ? priceOf(line.currency, line.issuer ?? '') : priceOf(name, line.issuer ?? '');
       const price = typeof px === 'number' ? px : null;
       const hit = activeReport()?.tokens.find((token) => token.currency === name && token.issuer === (line.issuer ?? ''));
       rows.push({
@@ -2839,7 +2845,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (pool) {
         const [a, b] = pool.assets;
         icons = `<span class="amm-icons">${assetIcon(a)}${assetIcon(b)}</span>`;
-        name = `${escapeHtml(code(a))} / ${escapeHtml(code(b))}`;
+        name = `LP-${escapeHtml(code(a))}/${escapeHtml(code(b))}`;
       }
       const share = pool ? formatLpShare(lpSharePct(line.value, pool.lpSupply)) : '';
       const shareHtml = share ? ` <span class="dex-muted acct-lp-share">(${escapeHtml(t('amm.share'))} ${escapeHtml(share)})</span>` : '';
@@ -3001,11 +3007,34 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return `<span class="amm-icons hist-icons">${tokens.map((a) => tokenIcon(a.currency, a.issuer ?? '')).join('')}</span>`;
   }
 
+  function historySummary(h: HistoryRow): string {
+    if (h.type !== 'OfferCancel') return h.summary;
+    const seq = h.summary.replace(/^#/, '');
+    return getLang() === 'pl' ? `zlecenie nr ${seq}` : `order #${seq}`;
+  }
+
+  function historyTypeLabel(type: string): string {
+    const pl = getLang() === 'pl';
+    const labels: Record<string, [string, string]> = {
+      OfferCreate: ['Zlecenie', 'Order'],
+      OfferCancel: ['Anulowanie zlecenia', 'Order cancel'],
+      Payment: ['Płatność', 'Payment'],
+      TrustSet: ['Linia zaufania', 'Trust line'],
+      AMMDeposit: ['Wpłata AMM', 'AMM deposit'],
+      AMMWithdraw: ['Wypłata AMM', 'AMM withdraw'],
+      AMMCreate: ['Utworzenie puli AMM', 'AMM create'],
+      AMMVote: ['Głos AMM', 'AMM vote'],
+    };
+    const pair = labels[type];
+    if (!pair) return type;
+    return pl ? pair[0] : pair[1];
+  }
+
   function historyTable(rows: HistoryRow[]): string {
     if (!rows.length) return `<p class="dex-muted">${escapeHtml(t('dex.none'))}</p>`;
     return `<table class="dex-table"><tbody>${rows
       .map(
-        (h) => `<tr><td>${escapeHtml(h.type)}<br><span class="dex-muted">${h.time ? new Date(h.time * 1000).toLocaleString() : ''}</span></td><td><span class="hist-sum tok-line">${historyIcons(h)}<span>${escapeHtml(h.summary)}</span></span></td><td class="${h.result === 'tesSUCCESS' ? 'ok' : 'bad'}"><a href="${explorerTxUrl(ledger, h.hash)}" target="_blank" rel="noopener noreferrer">${escapeHtml(h.result === 'tesSUCCESS' ? '✓' : h.result)}</a></td></tr>`,
+        (h) => `<tr><td>${escapeHtml(historyTypeLabel(h.type))}<br><span class="dex-muted">${h.time ? new Date(h.time * 1000).toLocaleString() : ''}</span></td><td><span class="hist-sum tok-line">${historyIcons(h)}<span>${escapeHtml(historySummary(h))}</span></span></td><td class="${h.result === 'tesSUCCESS' ? 'ok' : 'bad'}"><a href="${explorerTxUrl(ledger, h.hash)}" target="_blank" rel="noopener noreferrer">${escapeHtml(h.result === 'tesSUCCESS' ? '✓' : h.result)}</a></td></tr>`,
       )
       .join('')}</tbody></table>`;
   }

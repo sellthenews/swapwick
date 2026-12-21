@@ -19,6 +19,8 @@ import { loadDexNetworkId } from './sources/dex-networks';
 import { fetchAccount, readHoldingsCache } from './dex/account';
 import { loadXrplTokenPairs, xrplVolumeGroupSize } from './dex/xrpl-tokens';
 import { dedupeTokenPairs, walletTokenPairs } from './dex/trust-tokens';
+import { AMM_LP_CURRENCY_RE } from './dex/account-amm-pools';
+import { LP_LABEL_EVENT, lpTokenLabel } from './dex/lp-label';
 import { onXamanChange } from './dex/xaman';
 import type { LedgerId } from './dex/tx';
 import { isKeptMarket } from './state-version';
@@ -230,6 +232,7 @@ export class WatchlistPanel {
       this.stars = loadStarredPairs();
       this.render();
     });
+    window.addEventListener(LP_LABEL_EVENT, () => this.render());
     document.addEventListener('opencharts:list-mode', (ev) => {
       const mode = (ev as CustomEvent<string>).detail;
       this.listMode = mode === 'stars' ? 'stars' : 'all';
@@ -938,7 +941,10 @@ export class WatchlistPanel {
   }
 
   private directoryRow(pair: DexPairRef): string {
-    const label = displayPairName(pair.label);
+    const lpCode = pair.base || '';
+    const label = AMM_LP_CURRENCY_RE.test(lpCode)
+      ? lpTokenLabel(pair.networkId === 'xahau' ? 'xahau' : 'xrpl', pair.baseIssuer)
+      : displayPairName(pair.label);
     const on = this.stars.includes(pair.id);
     const rlusdInXrp = pair.label === 'RLUSD';
     const raw = this.quotes.get(`dex:${pair.id}`);
