@@ -27,6 +27,10 @@ interface GeckoJson {
  * CoinGecko Demo key (server side) instead of every browser spending the tight keyless quota.
  * If the Worker is missing or failing, fall back to the keyless public GeckoTerminal API.
  */
+export async function fetchGeckoJson(pathAndQuery: string): Promise<GeckoJson> {
+  return getJson(pathAndQuery);
+}
+
 async function getJson(pathAndQuery: string): Promise<GeckoJson> {
   let lastErr: Error | null = null;
   const base = getStocksProxyUrl();

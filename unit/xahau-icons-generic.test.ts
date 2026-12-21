@@ -98,7 +98,7 @@ test('holdings cards and Tokeny rows load icons right away', () => {
   const src = readFileSync(new URL('../src/asset-icon.ts', import.meta.url), 'utf8');
   assert.match(src, /\.hold-card, \.watch-row\.is-token'\)\) io\.observe/);
   const panel = readFileSync(new URL('../src/dex/panel.ts', import.meta.url), 'utf8');
-  assert.match(panel, /<article class="hold-card">\s*\$\{assetIconHtml\('dex', iconId, row\.name\)\}/);
+  assert.match(panel, /<article class="hold-card"[^>]*>\s*\$\{assetIconHtml\('dex', iconId, row\.name\)\}/);
 });
 
 // Wallet Tokeny rows (connected Xaman) use `book:xahau:<CODE>.<issuer>_XAH`; the XAH head row is the XAH/USD pair labeled "XAH".

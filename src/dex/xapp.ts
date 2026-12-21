@@ -216,6 +216,11 @@ export function initXappChrome(): void {
   });
   const more = document.querySelector<HTMLElement>('#more-pop');
   if (more) document.body.append(more);
+  // Settings sits inside the toolbar, which clips overflow on phones. When the toolbar becomes the
+  // containing block for fixed layers, the full-screen Settings sheet is cut to the toolbar height
+  // (only the header and close button show). Moving it to <body> keeps it full screen.
+  const settings = document.querySelector<HTMLElement>('#settings-menu');
+  if (settings) document.body.append(settings);
   root.dataset.theme = 'swapwick';
   document.querySelector('#xapp-tabs')?.addEventListener('click', (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-xapp-panel]');

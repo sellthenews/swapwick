@@ -1,4 +1,5 @@
 import './xapp-style.css';
+import { fetchStableUsdCandles, settleStablecoinPick, stableUsdTicker } from './stablecoin-usd';
 import { installPullRefresh } from './pull-refresh';
 import { currentPullView, pullEnabled } from './pull-scope';
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -49,7 +50,7 @@ import { snapshotRawMid } from './dex/market-snapshot';
 import { beginCandleLoad, endCandleLoad, releaseLiveBookShell } from './sources/candle-priority';
 import { bucketStart, isValidCandle } from './sources/aggregate';
 import { lookupSymbol } from './sources/catalog';
-import type { Candle, IntervalId, PairId } from './sources';
+import type { Candle, CandleQuery, IntervalId, PairId } from './sources';
 import { assetIconHtml, hydrateAssetIcons } from './asset-icon';
 import { initSymbolSearch } from './symbol-search';
 import { initChartMenu } from './chart-menu';
@@ -560,7 +561,7 @@ async function loadHigherTf(tf: string): Promise<void> {
       indicators.setHigherTf(interval, cached);
       applyIndicators();
     }
-    const candles = await src.fetchCandles(pairId, interval, candleOpts());
+    const candles = await chartCandles(src, pairId, interval, candleOpts());
     if (candles.length) {
       setCachedCandles(sourceId, pairId, interval, candles, cacheVariant());
       indicators.setHigherTf(interval, candles);
@@ -588,6 +589,8 @@ indicators.setOnPaneResize((stretches) => {
 });
 
 function cacheVariant(): string {
+  const stable = stableUsdTicker(sourceId, pairId);
+  if (stable) return `stable-usd-${stable}`;
   return sourceId === 'yahoo' && includePrePost ? 'pre' : '';
 }
 
@@ -818,6 +821,7 @@ document.addEventListener('opencharts:open-pair', (ev) => {
 });
 
 function applySelection(nextSource: string, nextPair: PairId, reload = true): void {
+  settleStablecoinPick(nextSource, nextPair);
   const symbolChanged = nextSource !== sourceId || nextPair !== pairId;
   sourceId = nextSource;
   pairId = nextPair;
@@ -1342,12 +1346,13 @@ function paintSheetCard(): void {
   if (!sym || !px || !chg || !icon) return;
   const ref = sourceId === 'dex' ? lookupDexPair(pairId) : null;
   const raw = ref?.label || pairId;
-  const name = displayPairName(raw);
+  const stableUsd = stableUsdTicker(sourceId, pairId);
+  const name = stableUsd ?? displayPairName(raw);
   sym.textContent = name;
   icon.innerHTML = assetIconHtml(sourceId, pairId, name);
   hydrateAssetIcons(icon);
   const last = lastCandles[lastCandles.length - 1];
-  const unit = !ref || ref.quote === 'XRP' || ref.quote === 'XAH' ? (ref?.networkId === 'xahau' || ref?.quote === 'XAH' ? 'XAH' : 'XRP') : ref.quote;
+  const unit = stableUsd ? 'USD' : !ref || ref.quote === 'XRP' || ref.quote === 'XAH' ? (ref?.networkId === 'xahau' || ref?.quote === 'XAH' ? 'XAH' : 'XRP') : ref.quote;
   px.textContent = last ? `${formatOhlcPrice(last.close)} ${unit}` : '—';
   const move = change24hPct();
   if (move == null) {
@@ -1542,7 +1547,7 @@ async function loadOlderHistory(announce = false): Promise<number> {
   const seq = loadSeq;
   try {
     const src = currentSource();
-    const older = await src.fetchCandles(pairId, intervalId, candleOpts({ before: first, limit: HISTORY_PAGE }));
+    const older = await chartCandles(src, pairId, intervalId, candleOpts({ before: first, limit: HISTORY_PAGE }));
     if (seq !== loadSeq || chartHistoryKey() !== key) return 0;
     const added = older.filter((c) => c.time < first);
     if (!added.length) {
@@ -1618,6 +1623,14 @@ function syncLiveChart(): void {
 
 let fitNextLoad = false;
 
+
+/** Chart candles; a stablecoin picked in Szukaj symbolu loads its own USD candles instead of the XRP pair. */
+async function chartCandles(src: { fetchCandles: (pair: PairId, interval: IntervalId, opts?: CandleQuery) => Promise<Candle[]> }, pair: PairId, interval: IntervalId, opts?: CandleQuery): Promise<Candle[]> {
+  const stable = stableUsdTicker(sourceId, pair);
+  if (stable) return fetchStableUsdCandles(stable, interval, opts);
+  return src.fetchCandles(pair, interval, opts);
+}
+
 async function loadChart(): Promise<void> {
   const seq = ++loadSeq;
   const resetView = fitNextLoad;
@@ -1651,9 +1664,9 @@ async function loadChart(): Promise<void> {
     releasedBook = true;
     endCandleLoad();
   };
-  const freshPromise = src.fetchCandles(pairId, intervalId, candleOpts());
+  const freshPromise = chartCandles(src, pairId, intervalId, candleOpts());
   let paintedSnap = false;
-  if (!cached?.length && sourceId === 'dex') {
+  if (!cached?.length && sourceId === 'dex' && !stableUsdTicker(sourceId, pairId)) {
     const pair = lookupDexPair(pairId);
       const mid = pair ? await snapshotRawMid(pair) : null;
     if (seq === loadSeq && mid != null && mid > 0 && !lastCandles.length) {
@@ -1723,7 +1736,7 @@ async function refreshOpenCandle(): Promise<void> {
   const key = chartHistoryKey();
   const src = currentSource();
   try {
-    const fresh = await src.fetchCandles(pairId, intervalId, candleOpts({ limit: 3 }));
+    const fresh = await chartCandles(src, pairId, intervalId, candleOpts({ limit: 3 }));
     if (seq !== loadSeq || chartHistoryKey() !== key || !fresh.length || !lastCandles.length) return;
     let merged = lastCandles;
     for (const candle of fresh.slice(-2)) merged = mergeLiveCandle(merged, candle, intervalId);

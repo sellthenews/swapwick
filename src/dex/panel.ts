@@ -53,7 +53,7 @@ import {
   slippageWarning,
 } from './slippage';
 import { priceImpactPct, protectivePrice, swapOffer, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
-import { accountAmmLpLines, formatLpShare, lpPoolFromAmmInfo, lpPoolPairId, lpSharePct, type LpPoolInfo, type PoolAsset } from './account-amm-pools';
+import { AMM_LP_CURRENCY_RE, accountAmmLpLines, formatLpShare, lpPoolFromAmmInfo, lpPoolPairId, lpSharePct, type LpPoolInfo, type PoolAsset } from './account-amm-pools';
 import { clearWatchedAddresses } from './account-scope';
 import { cancelOfferSummary, formatDistancePct, groupOrders, type OrderGroup, type OrderOffer, type PricedOrder } from './order-groups';
 import { computePnl, limitSellProfit, parseWalletTx, unrealizedFromHoldings, xrpPerTokenFromOffers, bookTouchFromOffers, markFromTouch, WIDE_SPREAD, type CostLot, type LimitSell, type ParsedWalletTx, type PnlReport } from './wallet-pnl';
@@ -382,6 +382,22 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+
+  /** XRPL / Xahau AMM LP token (160-bit hex currency starting with 03). It is a pool share, not a tradable token. */
+  function isLpAsset(a: Asset | null | undefined): boolean {
+    return Boolean(a && a.issuer && AMM_LP_CURRENCY_RE.test(a.currency));
+  }
+
+  function pairIsLp(): boolean {
+    return isLpAsset(base) || isLpAsset(quote);
+  }
+
+  /** Pool pair name of an LP token, e.g. "XRP / RLUSD", once amm_info answered. */
+  function lpPairName(ammAccount: string): string {
+    const pool = lpPoolCache.get(lpPoolKey(ammAccount)) ?? null;
+    return pool ? `${code(pool.assets[0])} / ${code(pool.assets[1])}` : '';
+  }
+
   function paintPair(): void {
     if (!pair) {
       pairEl.innerHTML = `<span class="dex-muted">${escapeHtml(t('dex.pickPair'))}</span>`;
@@ -389,7 +405,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
     const badges: string[] = [];
     for (const f of flags) {
-      const tok = f.issuer === base.issuer ? code(base) : code(quote);
+      const tokAsset = f.issuer === base.issuer ? base : quote;
+      const tok = isLpAsset(tokAsset) ? (lpPairName(tokAsset.issuer ?? '') || 'LP') : code(tokAsset);
       const parts: string[] = [];
       if (f.verified) parts.push(`<span class="dex-badge ok">${escapeHtml(t('dex.verified'))}</span>`);
       if (f.domain) parts.push(`<span class="dex-badge">${escapeHtml(f.domain)}</span>`);
@@ -411,7 +428,17 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       : issued.some((a) => verifyToken({ currencyCode: a.currency, issuer: a.issuer }) === 'verified' && !verifiedIsStablecoin({ currencyCode: a.currency, issuer: a.issuer }))
         ? verificationBadge('verified')
         : '';
-    const pairName = code(quote) === 'XRP' || code(quote) === 'XAH' ? code(base) : `${code(base)}/${code(quote)}`;
+    let pairName = code(quote) === 'XRP' || code(quote) === 'XAH' ? code(base) : `${code(base)}/${code(quote)}`;
+    // An LP token opened as the pair: show the pool pair name instead of the 03… hex.
+    if (pairIsLp()) {
+      const lp = isLpAsset(base) ? base : quote;
+      resolveLpPools([{ issuer: lp.issuer }], true, true);
+      const poolName = lpPairName(lp.issuer ?? '');
+      pairName = poolName || `LP · ${short(lp.issuer ?? '')}`;
+      // The chart pair card (#sheet-sym) shows the pair label, which is the LP hex. Show the pool name there too.
+      const sheetSym = document.querySelector<HTMLElement>('#sheet-sym');
+      if (sheetSym && sheetSym.textContent !== pairName) sheetSym.textContent = pairName;
+    }
     pairEl.innerHTML = `<button type="button" class="dex-pair-pick" data-pick-pair aria-haspopup="dialog" aria-label="${escapeHtml(`${pairName} · ${t('toolbar.searchField')}`)}"><strong>${escapeHtml(pairName)}</strong><span class="chev" aria-hidden="true">▾</span></button> ${headBadge} <span class="dex-muted">${ledger === 'xahau' ? 'Xahau' : 'XRPL'}</span>${badges.join('')}`;
   }
 
@@ -1191,6 +1218,17 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return { html, blocked: true };
   }
 
+  /** Handel / Swap opened on an AMM LP token: LP is a pool share and is not traded there. Point to the AMM tab. */
+  function lpNotTradableHtml(): string {
+    const lp = isLpAsset(base) ? base : quote;
+    resolveLpPools([{ issuer: lp.issuer }], true, true);
+    const poolName = lpPairName(lp.issuer ?? '') || `LP · ${short(lp.issuer ?? '')}`;
+    const text = getLang() === 'pl'
+      ? `${poolName}: token LP to udział w puli AMM. Nie sprzedaje się go w Handel ani Swap. Wpłać lub wypłać w zakładce AMM.`
+      : `${poolName}: an LP token is a share of the AMM pool. It is not sold in Trade or Swap. Deposit or withdraw in the AMM tab.`;
+    return `<div class="dex-note lp-not-tradable" role="note"><p>${escapeHtml(text)}</p><button type="button" class="dex-mini" data-dex-tab="amm">AMM</button></div>`;
+  }
+
   function tradeHtml(): string {
     const payAsset = side === 'buy' ? quote : base;
     const recvAsset = side === 'buy' ? base : quote;
@@ -1234,8 +1272,9 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const add = (a: Asset): void => {
       if (!list.some((x) => sameAsset(x, a))) list.push(a);
     };
-    for (const a of [base, quote]) add(a);
-    if (account) for (const l of account.lines) if (l.value > 0) add({ currency: l.currency, issuer: l.issuer });
+    for (const a of [base, quote]) if (!isLpAsset(a)) add(a);
+    // AMM LP tokens cannot normally be sold in Handel / Swap, so they are not offered there.
+    if (account) for (const l of account.lines) if (l.value > 0 && !isLpAsset({ currency: l.currency, issuer: l.issuer })) add({ currency: l.currency, issuer: l.issuer });
     // Xahau: offer the Protocol X tokens from our AMM / staking / lending pools even when the wallet holds none.
     // Pool LP tokens and lending receipts (ELP, XLP, RLP, LXH, LEV) are not bought on the DEX; offer only tradable tokens.
     if (ledger === 'xahau') for (const t of XAHAU_PROTOCOL_X_TOKENS) if (!isXahauPoolReceipt({ currency: t.code, issuer: t.issuer })) add({ currency: t.code, issuer: t.issuer });
@@ -2594,7 +2633,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   function holdingsTable(): string {
     if (!account) return '';
     const native = NATIVE[ledger];
-    type Row = { currency: string; issuer: string; name: string; amount: number; price: number | null; xrp: number | null; pnl: number | null; roi: number | null };
+    type Row = { lp?: boolean; currency: string; issuer: string; name: string; amount: number; price: number | null; xrp: number | null; pnl: number | null; roi: number | null };
     const rows: Row[] = [];
     const spendable = spendableNative(account.native, account.reserve);
     rows.push({
@@ -2607,14 +2646,24 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       pnl: null,
       roi: null,
     });
+    const lpLines = accountAmmLpLines(account.lines);
+    if (lpLines.length) resolveLpPools(lpLines, true);
     for (const line of account.lines) {
       if (!(line.value > 1e-12)) continue;
-      const name = decodeXrplCurrency(line.currency);
+      // AMM LP tokens have a 160-bit hex currency (03…). Show the pool pair name, like the AMM pools tab.
+      const isLp = lpLines.includes(line);
+      const lpPool = isLp ? lpPoolCache.get(lpPoolKey(line.issuer ?? '')) ?? null : undefined;
+      const name = lpPool
+        ? `${code(lpPool.assets[0])} / ${code(lpPool.assets[1])}`
+        : isLp
+          ? `LP · ${short(line.issuer ?? '')}`
+          : decodeXrplCurrency(line.currency);
       const px = priceOf(name, line.issuer ?? '');
       const price = typeof px === 'number' ? px : null;
       const hit = activeReport()?.tokens.find((token) => token.currency === name && token.issuer === (line.issuer ?? ''));
       rows.push({
-        currency: name,
+        lp: isLp,
+        currency: isLp ? line.currency : name,
         issuer: line.issuer ?? '',
         name,
         amount: line.value,
@@ -2645,12 +2694,12 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const cards = slice.map((row) => {
       const share = known > 0 && row.xrp != null ? (row.xrp / known) * 100 : 0;
       const pnlClass = row.pnl == null ? '' : row.pnl >= 0 ? 'up' : 'down';
-      const key = row.issuer ? `${encodeXrplCurrency(row.name)}.${row.issuer}` : row.currency;
+      const key = row.issuer ? `${encodeXrplCurrency(row.currency)}.${row.issuer}` : row.currency;
       const worth = row.xrp == null ? '—' : `<span class="hold-worth">${fmt(row.xrp)}</span> ${native}`;
       const pnlText = row.pnl == null ? '—' : `${row.pnl >= 0 ? '+' : ''}${fmt(row.pnl)} ${native}`;
       const roiText = row.roi == null ? '' : `${row.roi >= 0 ? '+' : ''}${row.roi.toFixed(1)}%`;
       const iconId = ledgerTokenIconId(ledger, row.name, row.issuer || null);
-      return `<article class="hold-card">
+      return `<article class="hold-card"` + (row.lp ? ` data-hold-lp="${escapeHtml(row.issuer)}"` : '') + `>
         ${assetIconHtml('dex', iconId, row.name)}
         <div class="hold-main">
           <strong>${escapeHtml(row.name)}</strong>
@@ -2732,7 +2781,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (lpPoolRenderTimer) return;
     lpPoolRenderTimer = window.setTimeout(() => {
       lpPoolRenderTimer = 0;
-      if (tab === 'account' && acctTab === 'pools' && !formFieldFocused()) render();
+      if (!formFieldFocused() && ((tab === 'account' && (acctTab === 'pools' || acctTab === 'tokens')) || pairIsLp())) render();
     }, 60);
   }
 
@@ -2762,8 +2811,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   /** Background amm_info for LP lines not resolved yet; only while the AMM pools tab is open. */
-  function resolveLpPools(lines: { issuer?: string }[]): void {
-    if (tab !== 'account' || acctTab !== 'pools') return;
+  function resolveLpPools(lines: { issuer?: string }[], holdings = false, anywhere = false): void {
+    if (!anywhere && (tab !== 'account' || (acctTab !== 'pools' && !(holdings && acctTab === 'tokens')))) return;
     for (const line of lines) {
       const acct = line.issuer ?? '';
       if (!acct || knownLpPool(acct) !== undefined) continue;
@@ -3068,8 +3117,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     paintStatic();
     let html = '';
     if (tab === 'book') html = bookHtml();
-    else if (tab === 'trade') html = tradeHtml();
-    else if (tab === 'swap') html = swapHtml();
+    else if (tab === 'trade') html = pairIsLp() ? lpNotTradableHtml() : tradeHtml();
+    else if (tab === 'swap') html = pairIsLp() ? lpNotTradableHtml() : swapHtml();
     else if (tab === 'amm') html = ammHtml();
     else html = accountHtml();
     // Keep what the user typed across refreshes of the same pair. A new pair gets a fresh price.
@@ -4343,6 +4392,12 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     const copyAddr = el.closest<HTMLButtonElement>('[data-copy-addr]');
     if (copyAddr?.dataset.copyAddr) {
       void navigator.clipboard?.writeText(copyAddr.dataset.copyAddr);
+      return;
+    }
+    // An LP holding is a pool share: open its pool on the AMM tab instead of Handel / Swap.
+    const lpCard = el.closest<HTMLElement>('.hold-card[data-hold-lp]');
+    if (lpCard?.dataset.holdLp && !el.closest('[data-hold-page]')) {
+      openLpPool(lpCard.dataset.holdLp, lpPoolPairId(ledger, lpCard.dataset.holdLp));
       return;
     }
     const swapBtn = el.closest<HTMLElement>('[data-hold-swap]');

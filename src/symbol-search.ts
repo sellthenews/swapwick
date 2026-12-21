@@ -24,6 +24,7 @@ import { pairVerificationBadge } from './dex/token-verification';
 import { isStarredPair, toggleStarredPair } from './stars';
 import { isKeptMarket } from './state-version';
 import { categoryResults } from './token-categories';
+import { markStablecoinPick } from './stablecoin-usd';
 
 
 function escapeHtml(value: string): string {
@@ -149,6 +150,11 @@ export function initSymbolSearch(opts: {
     opts.tabs.querySelectorAll<HTMLElement>('[data-sym-cat="rwa"], [data-sym-cat="stablecoin"]').forEach((el) => {
       el.hidden = dexNetworkId() === 'xahau';
     });
+    // 21.12.2026: on XRPL hide the Xahau tab, on Xahau hide the XRPL tab.
+    const activeNet = dexNetworkId() === 'xahau' ? 'xahau' : 'xrpl';
+    opts.tabs.querySelectorAll<HTMLElement>('[data-sym-cat="xrpl"], [data-sym-cat="xahau"]').forEach((el) => {
+      el.hidden = el.dataset.symCat !== activeNet;
+    });
     if (sectorWrap) sectorWrap.hidden = true;
     fillSourceOptions();
   }
@@ -249,7 +255,10 @@ export function initSymbolSearch(opts: {
     remember(item);
     close();
     if (add && opts.onAdd) opts.onAdd(item.sourceId, item.id);
-    else opts.onSelect(item.sourceId, item.id);
+    else {
+      markStablecoinPick(item.sourceId, item.id, stablecoinRowLabel(item));
+      opts.onSelect(item.sourceId, item.id);
+    }
   }
 
   /* ---- remote DEX search ---- */
@@ -356,6 +365,13 @@ export function initSymbolSearch(opts: {
     return net === dexNetworkId();
   }
 
+  /** 21.12.2026: in Szukaj symbolu the USD stablecoin rows read RLUSD / USDC, not XRP/RLUSD / XRP/USDC. */
+  function stablecoinRowLabel(item: SymbolInfo): string | null {
+    if (item.sourceId !== 'dex') return null;
+    const m = /^XRP\/(RLUSD|USDC)$/.exec(item.label.trim());
+    return m ? m[1] : null;
+  }
+
   function rowHtml(item: SymbolInfo, i: number, query: string): string {
     const currentCls = item.sourceId === current.sourceId && item.id === current.pairId ? ' is-current' : '';
     const activeCls = i === active ? ' is-active' : '';
@@ -368,7 +384,7 @@ export function initSymbolSearch(opts: {
     const sectorHtml = sectorName ? `<span class="sym-sector" title="${escapeHtml(sectorName)}">${escapeHtml(sectorName)}</span>` : '';
     return `<button type="button" class="sym-row${currentCls}${activeCls}" role="option" id="sym-opt-${i}" data-sym-index="${i}">
           ${assetIconHtml(item.sourceId, item.id, item.label)}
-          <span class="sym-label"><span class="sym-ticker">${highlight(displayPairName(item.label), query)}</span>${name}${dexVerifyMark(item)}</span>
+          <span class="sym-label"><span class="sym-ticker">${highlight(stablecoinRowLabel(item) ?? displayPairName(item.label), query)}</span>${name}${dexVerifyMark(item)}</span>
           ${sectorHtml}
           <span class="sym-type" data-type="${type.key}">${escapeHtml(type.label)}</span>
           <span class="sym-ex"><span class="sym-ex-name">${escapeHtml(ex.name)}</span><span class="ex-badge" data-ex="${ex.key}" aria-hidden="true">${escapeHtml(ex.badge)}</span></span>

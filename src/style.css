@@ -9946,3 +9946,18 @@ html.xapp #watch-wallet #watch-wallet-marks {
 }
 html.xapp .chart-view-switch button { position: relative; }
 html.xapp .chart-view-switch button::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 40px; transform: translateY(-50%); }
+
+/* Xaman review: phones with rounded screen corners cut off the last bottom-tab label (Activity)
+   and the first one (Chart). Android reports 0 for the left/right safe-area insets, so the side
+   padding keeps a minimum that clears the corner curve; larger device insets still win.
+   Label font size is unchanged. */
+html.xapp #xapp-tabs {
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+  /* Give the side inset back to the labels so "Aktywność" is not cut to "Aktywno…" at 360 px. */
+  gap: 0;
+}
+html.xapp #xapp-tabs button {
+  padding-left: 0;
+  padding-right: 0;
+}
