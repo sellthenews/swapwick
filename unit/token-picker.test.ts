@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { filterPickerEntries, orderPickerEntries, pastedPickerAsset } from '../src/dex/token-picker.ts';
+import { filterPickerEntries, orderPickerEntries, pastedPickerAsset, type PickerEntry } from '../src/dex/token-picker.ts';
 import { decodeXrplCurrency } from '../src/sources/ledger-tokens.ts';
 
 const RLUSD = 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De';
@@ -41,5 +41,41 @@ test('picker text is translated in all 14 language packs', () => {
     const src = readFileSync(new URL('../src/i18n/packs/' + lang + '.ts', import.meta.url), 'utf8');
     assert.match(src, /'dex\.pickToken': '[^']+'/, lang);
     assert.match(src, /'dex\.lookalikeBadge': '[^']+'/, lang);
+  }
+});
+
+test('picker keeps discovery warnings when held, current or curated tokens duplicate a discovered token', () => {
+  const EVR = 'rEvernodee8dJLaFsujS6q1EiXvZYmHXr8';
+  const discovered = { asset: { currency: '455652', issuer: EVR }, code: 'EVR', name: 'Evernode', lowLiquidity: true, unverified: true };
+  const decode = (c: string) => c === '455652' ? 'EVR' : c;
+  const cases: PickerEntry[] = [
+    { asset: { currency: 'EVR', issuer: EVR }, code: 'EVR', held: true },
+    { asset: { currency: 'EVR', issuer: EVR }, code: 'EVR' },
+    { asset: { currency: 'EVR', issuer: EVR }, code: 'EVR', pinned: true },
+  ];
+  for (const first of cases) {
+    const input: PickerEntry[] = [
+      { asset: { currency: 'XAH' }, code: 'XAH', native: true },
+      first,
+      discovered,
+      { asset: { currency: 'EVR', issuer: 'rOtherIssuer' }, code: 'EVR' },
+      { asset: { currency: 'PXP', issuer: 'rUYiTLYpN8M4xLhtRD9HQZFwqZ4WaKJc89' }, code: 'PXP', held: true },
+      { asset: { currency: 'PXP', issuer: 'rUYiTLYpN8M4xLhtRD9HQZFwqZ4WaKJc89' }, code: 'PXP', frozen: true },
+      { asset: { currency: 'USD', issuer: 'rFake' }, code: 'USD' },
+      { asset: { currency: 'USD', issuer: 'rFake' }, code: 'USD', lookalike: true, unverified: true },
+    ];
+    const list = orderPickerEntries(input, decode);
+    assert.equal(list.length, 5);
+    const evr = list.find((e) => e.asset.issuer === EVR)!;
+    assert.deepEqual(evr.asset, first.asset);
+    assert.equal(evr.lowLiquidity, true);
+    assert.equal(evr.unverified, true);
+    assert.equal(Boolean(evr.frozen), false);
+    assert.equal(evr.name, 'Evernode');
+    assert.equal(Boolean(evr.held), Boolean(first.held));
+    assert.equal(list.find((e) => e.asset.issuer === 'rOtherIssuer')!.lowLiquidity, undefined);
+    assert.equal(list.find((e) => e.code === 'PXP')!.frozen, true);
+    assert.equal(list.find((e) => e.code === 'USD')!.lookalike, true);
+    assert.equal('lowLiquidity' in first, false);
   }
 });

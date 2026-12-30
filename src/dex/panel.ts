@@ -3248,7 +3248,11 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         if (!isLpOrReceipt(a)) out.push({ asset: a, code: code(a) });
       }
     }
-    return orderPickerEntries(out, decodeXrplCurrency);
+    const ordered = orderPickerEntries(out, decodeXrplCurrency);
+    for (const e of ordered) {
+      if (!e.native && e.asset.issuer && issuerFrozen.get(e.asset.issuer)) e.frozen = true;
+    }
+    return ordered;
   }
 
   function pickRowHtml(e: PickerEntry<Asset>, st: PickState): string {

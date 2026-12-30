@@ -37,14 +37,24 @@ export function orderPickerEntries<A extends PickerAsset>(
   entries: ReadonlyArray<PickerEntry<A>>,
   decode: (c: string) => string,
 ): PickerEntry<A>[] {
-  const seen = new Set<string>();
+  const seen = new Map<string, PickerEntry<A>>();
   const groups: PickerEntry<A>[][] = [[], [], [], []];
   for (const e of entries) {
     const key = e.native ? 'native' : pickerKey(e.asset, decode);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const first = seen.get(key);
+    if (first) {
+      // Keep the first position (held, current pair, curated), but carry over every warning.
+      if (e.frozen) first.frozen = true;
+      if (e.lowLiquidity) first.lowLiquidity = true;
+      if (e.lookalike) first.lookalike = true;
+      if (e.unverified) first.unverified = true;
+      if (!first.name && e.name) first.name = e.name;
+      continue;
+    }
+    const kept = { ...e };
+    seen.set(key, kept);
     const g = e.native ? 0 : e.held ? 1 : e.pinned ? 2 : 3;
-    groups[g]!.push(e);
+    groups[g]!.push(kept);
   }
   return groups.flat();
 }
