@@ -702,6 +702,8 @@ export const messages: Record<string, string> = {
     'dex.partial': 'defterde yalnızca {n} mevcut',
     'dex.lowLiquidity': 'Low liquidity',
   'dex.unverified': 'Doğrulanmamış',
+    'dex.pickToken': 'Token seç',
+    'dex.lookalikeBadge': 'Taklit',
     'dex.poolReceipt': 'Pool or lending token — deposit in the Pools tab',
     'dex.noLiquidity': 'No liquidity for this pair',
     'dex.pickPair': 'Bir XRPL veya Xahau çifti seçin',

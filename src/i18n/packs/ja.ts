@@ -702,6 +702,8 @@ export const messages: Record<string, string> = {
     'dex.partial': 'オーダーブックには {n} しかありません',
     'dex.lowLiquidity': 'Low liquidity',
   'dex.unverified': '未確認',
+    'dex.pickToken': 'トークンを選択',
+    'dex.lookalikeBadge': '類似の偽トークン',
     'dex.poolReceipt': 'Pool or lending token — deposit in the Pools tab',
     'dex.noLiquidity': 'No liquidity for this pair',
     'dex.pickPair': 'XRPL または Xahau のペアを選んでください',

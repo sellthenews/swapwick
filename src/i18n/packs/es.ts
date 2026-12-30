@@ -702,6 +702,8 @@ export const messages: Record<string, string> = {
     'dex.partial': 'solo {n} disponible en el libro',
     'dex.lowLiquidity': 'Low liquidity',
   'dex.unverified': 'No verificado',
+    'dex.pickToken': 'Seleccionar token',
+    'dex.lookalikeBadge': 'Imitación',
     'dex.poolReceipt': 'Pool or lending token — deposit in the Pools tab',
     'dex.noLiquidity': 'No liquidity for this pair',
     'dex.pickPair': 'Elige un par de XRPL o Xahau',

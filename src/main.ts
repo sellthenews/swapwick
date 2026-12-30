@@ -1,3 +1,4 @@
+import './token-picker.css';
 import './xapp-style.css';
 import { fetchStableUsdCandles, settleStablecoinPick, stableUsdTicker } from './stablecoin-usd';
 import { installPullRefresh } from './pull-refresh';

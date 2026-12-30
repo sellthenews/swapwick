@@ -702,6 +702,8 @@ export const messages: Record<string, string> = {
     'dex.partial': '오더북에 {n}만 있음',
     'dex.lowLiquidity': 'Low liquidity',
   'dex.unverified': '미확인',
+    'dex.pickToken': '토큰 선택',
+    'dex.lookalikeBadge': '유사 가짜 토큰',
     'dex.poolReceipt': 'Pool or lending token — deposit in the Pools tab',
     'dex.noLiquidity': 'No liquidity for this pair',
     'dex.pickPair': 'XRPL 또는 Xahau 페어를 선택하세요',

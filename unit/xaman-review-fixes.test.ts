@@ -16,10 +16,11 @@ test('Tokens: the XRP row (XRP/RLUSD pool) is not labelled RWA; verified RWA iss
   assert.match(fn, /if \(pairId\.startsWith\('amm:'\) && pairId !== XRPL_DEFAULT_PAIR\.id\) bits\.push\('<span class="mkt-badge">AMM<\/span>'\);/);
 });
 
-test('Trade token pills are native select labels like Swap; Swap keeps its select pills', () => {
+test('Trade and Swap token pills are buttons that open the searchable all-tokens picker (30.12 request)', () => {
   assert.doesNotMatch(panel, /class="token-pill" data-pick-pair/);
-  assert.match(panel, /return `<label class="token-pill"><span class="swap-pill-icon"/);
-  assert.match(panel, /<select name="\$\{selectName\}">\$\{opts\}<\/select><\/label>/);
+  assert.match(panel, /<button type="button" class="token-pick-btn" data-token-pick=/);
+  assert.match(panel, /<input type="hidden" name="\$\{selectName\}" value=/);
+  assert.doesNotMatch(panel, /<select name="\$\{selectName\}">/);
   const trade = panel.slice(panel.indexOf('function tradeHtml('), panel.indexOf('function custodyNote('));
   assert.match(trade, /const choices = swapAssets\(\);/);
   assert.ok(trade.includes("amountCard(t('dex.youPay'), 'pay', payAsset, balanceOf(payAsset), '', 'trade-pay', choices)"));
@@ -27,6 +28,10 @@ test('Trade token pills are native select labels like Swap; Swap keeps its selec
   const swap = panel.slice(panel.indexOf('function swapHtml('), panel.indexOf('/** Swap pills'));
   assert.ok(swap.includes("'from', list)"));
   assert.ok(swap.includes("'to', list)"));
+  // Picker lists every token of the ledger, excludes LP / pool receipts, blocks frozen tokens for buying.
+  assert.ok(panel.includes('await loadXrplTokenPairs()'));
+  assert.ok(panel.includes('function isLpOrReceipt(a: Asset): boolean'));
+  assert.ok(panel.includes('const blocked = Boolean(e.frozen && st.buying);'));
 });
 
 test('Trade select: picking a token switches the pair; picking the other side token swaps Buy/Sell', () => {

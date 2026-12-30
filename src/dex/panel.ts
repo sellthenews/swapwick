@@ -62,6 +62,8 @@ import { ensureWalletPnl, latestPnlReport, onPnlReport, setPnlLedgerSource } fro
 import { getDiscoveredXahauTokens, loadXahauPairs, xahauTokenInfo } from './xahau-pairs';
 import { pinNativeFirst, isNativeCode } from './native-first';
 import { lookalikeWarning, type IssuerFlags } from './issuers';
+import { loadXrplTokenPairs } from './xrpl-tokens';
+import { filterPickerEntries, orderPickerEntries, pastedPickerAsset, type PickerEntry } from './token-picker';
 import { verificationBadge, verifiedIsStablecoin, verifyToken } from './token-verification';
 import {
   getActiveProtocolXAmmPools,
@@ -1202,8 +1204,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
 
   function tokenPill(asset: Asset, selectName?: string, choices?: Asset[]): string {
     if (selectName && choices) {
-      const opts = choices.map((a) => `<option value="${escapeHtml(assetKey(a))}"${sameAsset(a, asset) ? ' selected' : ''}>${escapeHtml(code(a))}</option>`).join('');
-      return `<label class="token-pill"><span class="swap-pill-icon" data-swap-icon="${selectName}" data-icon-key="${escapeHtml(assetKey(asset))}">${assetIcon(asset)}</span><select name="${selectName}">${opts}</select></label>`;
+      // Button pill + hidden input with the old select name: opens the searchable all-tokens picker.
+      return `<span class="token-pill token-pill-pick" data-token-pick="${selectName}"><span class="swap-pill-icon" data-swap-icon="${selectName}" data-icon-key="${escapeHtml(assetKey(asset))}">${assetIcon(asset)}</span><input type="hidden" name="${selectName}" value="${escapeHtml(assetKey(asset))}" /><button type="button" class="token-pick-btn" data-token-pick="${selectName}" aria-haspopup="dialog" aria-label="${escapeHtml(t('dex.pickToken'))}"><span data-pick-code>${escapeHtml(code(asset))}</span><span class="chev" aria-hidden="true">▾</span></button></span>`;
     }
     // Show the token icon only when a real image exists; otherwise just the symbol, like the Swap picker.
     return `<span class="token-pill">${tokenIcon(asset.currency, asset.issuer ?? '')}${escapeHtml(code(asset))}</span>`;
@@ -1362,8 +1364,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
   }
 
   function swapSelection(form: HTMLFormElement | null): { from: Asset; to: Asset } {
-    const fromEl = form?.querySelector<HTMLSelectElement>('[name="from"]');
-    const toEl = form?.querySelector<HTMLSelectElement>('[name="to"]');
+    const fromEl = form?.querySelector<HTMLInputElement>('[name="from"]');
+    const toEl = form?.querySelector<HTMLInputElement>('[name="to"]');
     return {
       from: fromEl?.value ? assetFromKey(fromEl.value) : quote,
       to: toEl?.value ? assetFromKey(toEl.value) : base,
@@ -1435,6 +1437,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (!host || host.dataset.iconKey === assetKey(asset)) continue;
       host.dataset.iconKey = assetKey(asset);
       host.innerHTML = assetIcon(asset);
+      const codeEl = host.parentElement?.querySelector<HTMLElement>('[data-pick-code]');
+      if (codeEl) codeEl.textContent = code(asset);
       changed = true;
     }
     if (changed) hydrateAssetIcons(form);
@@ -1754,10 +1758,26 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     return m ? marketTouch(swapMarketBook(m), m.side) : null;
   }
 
+  /** Swap trust-line prompt follows the tokens actually picked in Swap (the picker can leave the chart pair). */
+  function syncSwapTrustGate(form: HTMLFormElement, from: Asset, to: Asset): void {
+    const gate = trustGate([from, to]);
+    const existing = form.querySelector<HTMLElement>(':scope > .trust-need');
+    if (!gate.html) {
+      existing?.remove();
+      return;
+    }
+    const key = missingTrust([from, to]);
+    const want = key ? assetKey(key) : '';
+    if (existing && existing.querySelector<HTMLElement>('[data-trust-add]')?.dataset.trustAdd === want) return;
+    if (existing) existing.outerHTML = gate.html;
+    else form.insertAdjacentHTML('afterbegin', gate.html);
+  }
+
   function paintSwapQuote(form: HTMLFormElement): void {
     const { from, to } = swapSelection(form);
     paintSwapIcons(form, from, to);
     paintSwapBalances(form, from, to);
+    syncSwapTrustGate(form, from, to);
     const payEl = form.querySelector<HTMLInputElement>('[name="pay"]');
     const receiveEl = form.querySelector<HTMLInputElement>('[name="receive"]');
     if (payEl) normalizeDecimalInput(payEl);
@@ -1853,10 +1873,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       quoteEl.textContent = t('dex.poolReceipt');
     } else if (quoteEl && !onChartPair) {
       const bookWord = getLang() === 'pl' ? 'Cena z księgi' : 'Book price';
-      quoteEl.textContent = unit != null ? bookWord + ': ' + fmt(unit, 8) + ' ' + code(mQuote) + ' / ' + code(mBase) : swapBook ? bookWord + ': —' : bookWord + ': ' + t('dex.loading');
+      quoteEl.textContent = unit != null ? bookWord + ': ' + fmt(unit, 8) + ' ' + code(mQuote) + ' / ' + code(mBase) : swapBook ? t('dex.emptyBook') : bookWord + ': ' + t('dex.loading');
     } else if (quoteEl) {
       const bookWord = getLang() === 'pl' ? 'Cena z księgi' : 'Book price';
-      quoteEl.textContent = unit != null ? `${bookWord}: ${fmt(unit, 8)} ${code(quote)} / ${code(base)}` : book ? `${bookWord}: —` : `${bookWord}: ${getLang() === 'pl' ? 'wczytywanie' : 'loading'}`;
+      quoteEl.textContent = unit != null ? `${bookWord}: ${fmt(unit, 8)} ${code(quote)} / ${code(base)}` : book ? t('dex.emptyBook') : `${bookWord}: ${getLang() === 'pl' ? 'wczytywanie' : 'loading'}`;
     }
     // Rate and price impact only. Xaman shows the network fee in its own sign sheet.
     const line = (label: string, value: string) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
@@ -3149,6 +3169,267 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+
+  /* ---------------- Trade / Swap token picker: search across every token of the current ledger ---------------- */
+
+  type PickSide = 'from' | 'to' | 'trade-pay' | 'trade-receive';
+  interface PickState {
+    side: PickSide;
+    buying: boolean;
+    entries: PickerEntry<Asset>[];
+    query: string;
+    shown: number;
+    loading: boolean;
+  }
+  let pickState: PickState | null = null;
+  let pickSheet: HTMLElement | null = null;
+  const PICK_PAGE = 60;
+  const issuerFrozen = new Map<string, boolean>();
+  let xrplPickerPairs: DexPairRef[] = [];
+
+  function pickBuying(side: PickSide): boolean {
+    return side === 'to' || side === 'trade-receive';
+  }
+
+  function isLpOrReceipt(a: Asset): boolean {
+    return isLpAsset(a) || (ledger === 'xahau' && isXahauPoolReceipt(a));
+  }
+
+  async function buildPickerEntries(): Promise<PickerEntry<Asset>[]> {
+    const out: PickerEntry<Asset>[] = [];
+    const native = NATIVE[ledger];
+    out.push({ asset: { currency: native }, code: native, native: true });
+    const held = new Set<string>();
+    if (account) {
+      for (const l of account.lines) {
+        const a = { currency: l.currency, issuer: l.issuer };
+        if (!(l.value > 0) || isLpOrReceipt(a)) continue;
+        held.add(assetKey(a));
+        out.push({ asset: a, code: code(a), held: true });
+      }
+    }
+    for (const a of [base, quote]) if (!isNative(a, ledger) && !isLpOrReceipt(a)) out.push({ asset: a, code: code(a), held: held.has(assetKey(a)) });
+    if (ledger === 'xrpl') {
+      out.push({ asset: { currency: 'RLUSD', issuer: 'rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De' }, code: 'RLUSD', name: 'Ripple USD', pinned: true });
+      if (!xrplPickerPairs.length) xrplPickerPairs = await loadXrplTokenPairs().catch(() => []);
+      for (const p of xrplPickerPairs) {
+        const a: Asset | null = p.baseIssuer ? { currency: p.base, issuer: p.baseIssuer } : p.quoteIssuer ? { currency: p.quote, issuer: p.quoteIssuer } : null;
+        if (!a || isLpOrReceipt(a)) continue;
+        const status = verifyToken({ currencyCode: a.currency, issuer: a.issuer, name: p.name ?? undefined });
+        out.push({
+          asset: a,
+          code: code(a),
+          name: p.name ?? null,
+          lookalike: status === 'impersonation' || lookalikeWarning(a.currency, a.issuer!),
+          frozen: issuerFrozen.get(a.issuer!) === true,
+        });
+      }
+    } else {
+      await loadXahauPairs().catch(() => []);
+      for (const tk of XAHAU_PROTOCOL_X_TOKENS) {
+        const a = { currency: tk.code, issuer: tk.issuer };
+        if (!isLpOrReceipt(a)) out.push({ asset: a, code: tk.code });
+      }
+      for (const tk of getDiscoveredXahauTokens()) {
+        const a = { currency: tk.currency, issuer: tk.issuer };
+        if (isLpOrReceipt(a)) continue;
+        out.push({
+          asset: a,
+          code: code(a),
+          name: tk.name,
+          frozen: tk.warning === 'frozen' || issuerFrozen.get(tk.issuer) === true,
+          lowLiquidity: tk.warning === 'liquidity',
+          lookalike: tk.warning === 'lookalike',
+          unverified: Boolean(tk.unverified),
+        });
+      }
+      for (const pr of CURATED_XAHAU_PAIRS) if (pr.quoteIssuer) {
+        const a = { currency: pr.quote, issuer: pr.quoteIssuer };
+        if (!isLpOrReceipt(a)) out.push({ asset: a, code: code(a) });
+      }
+    }
+    return orderPickerEntries(out, decodeXrplCurrency);
+  }
+
+  function pickRowHtml(e: PickerEntry<Asset>, st: PickState): string {
+    const blocked = Boolean(e.frozen && st.buying);
+    const badges: string[] = [];
+    if (e.frozen) badges.push(`<span class="dex-badge bad">${escapeHtml(t('dex.frozen'))}</span>`);
+    if (e.lowLiquidity) badges.push(`<span class="dex-badge warn">${escapeHtml(t('dex.lowLiquidity'))}</span>`);
+    if (e.lookalike) badges.push(`<span class="dex-badge warn">${escapeHtml(t('dex.lookalikeBadge'))}</span>`);
+    else if (e.unverified) badges.push(`<span class="dex-badge warn">${escapeHtml(t('dex.unverified'))}</span>`);
+    const sub = [e.name && e.name !== e.code ? e.name : '', e.asset.issuer ? short(e.asset.issuer) : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="tok-pick-row${blocked ? ' is-blocked' : ''}" role="option" data-pick-key="${escapeHtml(assetKey(e.asset))}"${blocked ? ' aria-disabled="true"' : ''}><span class="tok-pick-icon">${assetIcon(e.asset)}</span><span class="tok-pick-main"><span class="tok-pick-code">${escapeHtml(e.code)}</span>${sub ? `<span class="tok-pick-sub">${escapeHtml(sub)}</span>` : ''}</span>${badges.length ? `<span class="tok-pick-badges">${badges.join('')}</span>` : ''}</button>`;
+  }
+
+  function pickVisible(): PickerEntry<Asset>[] {
+    if (!pickState) return [];
+    return filterPickerEntries(pickState.entries, pickState.query);
+  }
+
+  function paintPickerList(reset: boolean): void {
+    const st = pickState;
+    const list = pickSheet?.querySelector<HTMLElement>('[data-pick-list]');
+    if (!st || !list) return;
+    if (reset) {
+      st.shown = PICK_PAGE;
+      list.scrollTop = 0;
+    }
+    const all = pickVisible();
+    const pasted = all.length ? null : pastedPickerAsset(st.query);
+    const rows = all.slice(0, st.shown).map((e) => pickRowHtml(e, st));
+    if (pasted && !isLpOrReceipt(pasted)) {
+      rows.push(pickRowHtml({ asset: pasted, code: code(pasted) }, st));
+    }
+    list.innerHTML = rows.length ? rows.join('') : st.loading ? `<p class="tok-pick-empty">${escapeHtml(t('sym.loading'))}</p>` : `<p class="tok-pick-empty">${escapeHtml(t('sym.noResults'))}</p>`;
+    hydrateAssetIcons(list);
+    void checkVisibleFrozen(all.slice(0, st.shown));
+  }
+
+  const frozenChecked = new Set<string>();
+  async function checkVisibleFrozen(rows: PickerEntry<Asset>[]): Promise<void> {
+    const net = getDexNetwork(ledger);
+    if (!net) return;
+    const issuers = [...new Set(rows.map((e) => e.asset.issuer).filter((i): i is string => Boolean(i) && !frozenChecked.has(i!)))].slice(0, 24);
+    if (!issuers.length) return;
+    for (const i of issuers) frozenChecked.add(i);
+    let changed = false;
+    await Promise.all(issuers.map(async (issuer) => {
+      try {
+        const info = await ledgerRpc<{ account_data?: { Flags?: number } }>(net, 'account_info', { account: issuer, ledger_index: 'validated' });
+        const frozen = Boolean(Number(info.account_data?.Flags ?? 0) & 0x00400000);
+        issuerFrozen.set(issuer, frozen);
+        if (frozen && pickState) {
+          for (const e of pickState.entries) if (e.asset.issuer === issuer && !e.frozen) { e.frozen = true; changed = true; }
+        }
+      } catch {
+        frozenChecked.delete(issuer);
+      }
+    }));
+    if (changed && pickState) {
+      const list = pickSheet?.querySelector<HTMLElement>('[data-pick-list]');
+      const top = list?.scrollTop ?? 0;
+      paintPickerList(false);
+      if (list) list.scrollTop = top;
+    }
+  }
+
+  function closeTokenPicker(): void {
+    pickState = null;
+    pickSheet?.remove();
+    pickSheet = null;
+    document.removeEventListener('keydown', pickerKeydown, true);
+  }
+
+  function pickerKeydown(ev: KeyboardEvent): void {
+    if (ev.key === 'Escape' && pickState) {
+      ev.stopPropagation();
+      closeTokenPicker();
+    }
+  }
+
+  async function openTokenPicker(side: PickSide): Promise<void> {
+    closeTokenPicker();
+    const st: PickState = { side, buying: pickBuying(side), entries: [], query: '', shown: PICK_PAGE, loading: true };
+    pickState = st;
+    const sheet = document.createElement('div');
+    sheet.className = 'tok-pick-overlay';
+    sheet.innerHTML = `<div class="tok-pick-sheet" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('dex.pickToken'))}">
+      <div class="tok-pick-head"><strong>${escapeHtml(t('dex.pickToken'))}</strong><button type="button" class="tok-pick-close" data-pick-close aria-label="${escapeHtml(t('sym.close'))}">×</button></div>
+      <input type="search" class="tok-pick-search" data-pick-search autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${escapeHtml(t('sym.placeholderDex'))}" aria-label="${escapeHtml(t('sym.placeholderDex'))}" />
+      <div class="tok-pick-list" data-pick-list role="listbox"></div>
+    </div>`;
+    document.body.appendChild(sheet);
+    pickSheet = sheet;
+    document.addEventListener('keydown', pickerKeydown, true);
+    sheet.addEventListener('click', (ev) => {
+      const target = ev.target as HTMLElement;
+      if (target === sheet || target.closest('[data-pick-close]')) {
+        closeTokenPicker();
+        return;
+      }
+      const row = target.closest<HTMLButtonElement>('[data-pick-key]');
+      if (row?.dataset.pickKey) void choosePickedToken(row);
+    });
+    sheet.querySelector<HTMLInputElement>('[data-pick-search]')!.addEventListener('input', (ev) => {
+      if (!pickState) return;
+      pickState.query = (ev.target as HTMLInputElement).value;
+      paintPickerList(true);
+    });
+    sheet.querySelector<HTMLElement>('[data-pick-list]')!.addEventListener('scroll', (ev) => {
+      const list = ev.target as HTMLElement;
+      if (!pickState || pickState.shown >= pickVisible().length) return;
+      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 240) {
+        pickState.shown += PICK_PAGE;
+        const top = list.scrollTop;
+        paintPickerList(false);
+        list.scrollTop = top;
+      }
+    });
+    paintPickerList(true);
+    const entries = await buildPickerEntries();
+    if (pickState !== st) return;
+    st.entries = entries;
+    st.loading = false;
+    paintPickerList(true);
+  }
+
+  async function choosePickedToken(row: HTMLButtonElement): Promise<void> {
+    const st = pickState;
+    if (!st) return;
+    const key = row.dataset.pickKey!;
+    const picked = assetFromKey(key);
+    let entry = st.entries.find((e) => assetKey(e.asset) === key || sameAsset(e.asset, picked));
+    if (st.buying && picked.issuer && !entry?.frozen && !issuerFrozen.has(picked.issuer)) {
+      const net = getDexNetwork(ledger);
+      if (net) {
+        try {
+          const info = await ledgerRpc<{ account_data?: { Flags?: number } }>(net, 'account_info', { account: picked.issuer, ledger_index: 'validated' });
+          issuerFrozen.set(picked.issuer, Boolean(Number(info.account_data?.Flags ?? 0) & 0x00400000));
+        } catch {
+          /* unknown: do not block */
+        }
+      }
+      if (pickState !== st) return;
+    }
+    const frozen = Boolean(entry?.frozen || (picked.issuer && issuerFrozen.get(picked.issuer)));
+    if (st.buying && frozen) {
+      row.classList.add('is-blocked');
+      row.setAttribute('aria-disabled', 'true');
+      if (!row.querySelector('.tok-pick-badges')) row.insertAdjacentHTML('beforeend', `<span class="tok-pick-badges"><span class="dex-badge bad">${escapeHtml(t('dex.frozen'))}</span></span>`);
+      return;
+    }
+    const side = st.side;
+    closeTokenPicker();
+    applyPickedToken(side, picked);
+  }
+
+  function applyPickedToken(side: PickSide, picked: Asset): void {
+    if (side === 'trade-pay' || side === 'trade-receive') {
+      applyTradeTokenPick(side === 'trade-pay' ? 'pay' : 'receive', picked);
+      return;
+    }
+    const form = body.querySelector<HTMLFormElement>('[data-dex-form="swap"]');
+    if (!form) return;
+    const fromEl = form.querySelector<HTMLInputElement>('[name="from"]');
+    const toEl = form.querySelector<HTMLInputElement>('[name="to"]');
+    if (!fromEl || !toEl) return;
+    const target = side === 'from' ? fromEl : toEl;
+    const other = side === 'from' ? toEl : fromEl;
+    const value = assetKey(picked);
+    if (other.value === value || sameAsset(assetFromKey(other.value), picked)) {
+      other.value = target.value;
+    }
+    target.value = value;
+    refreshSwapRisk(form);
+    invalidatePreview();
+    paintSwapQuote(form);
+    const codeEl = target.parentElement?.querySelector<HTMLElement>('[data-pick-code]');
+    if (codeEl) codeEl.textContent = code(picked);
+    const otherCode = other.parentElement?.querySelector<HTMLElement>('[data-pick-code]');
+    if (otherCode) otherCode.textContent = code(assetFromKey(other.value));
+  }
+
   function render(): void {
     const keepScroll = tab === 'account' ? body.scrollTop : 0;
     paintStatic();
@@ -3639,8 +3920,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       render();
       return;
     }
-    const from = assetFromKey(form.querySelector<HTMLSelectElement>('[name="from"]')!.value);
-    const to = assetFromKey(form.querySelector<HTMLSelectElement>('[name="to"]')!.value);
+    const from = assetFromKey(form.querySelector<HTMLInputElement>('[name="from"]')!.value);
+    const to = assetFromKey(form.querySelector<HTMLInputElement>('[name="to"]')!.value);
     const missing = account ? missingTrust([from, to]) : null;
     if (missing) {
       openTrustLineFor(missing);
@@ -3651,8 +3932,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     if (seq !== reviewSeq) return;
     const current = (): HTMLFormElement => body.querySelector<HTMLFormElement>('[data-dex-form="swap"]') ?? form;
     const liveNow = current();
-    const fromNow0 = assetFromKey(liveNow.querySelector<HTMLSelectElement>('[name="from"]')!.value);
-    const toNow0 = assetFromKey(liveNow.querySelector<HTMLSelectElement>('[name="to"]')!.value);
+    const fromNow0 = assetFromKey(liveNow.querySelector<HTMLInputElement>('[name="from"]')!.value);
+    const toNow0 = assetFromKey(liveNow.querySelector<HTMLInputElement>('[name="to"]')!.value);
     const payCheck = num(liveNow.querySelector('[name="pay"]'));
     let ammMode = false;
     let xRoute0: ReturnType<typeof resolveXahauSwapRoute> = null;
@@ -3691,8 +3972,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
     const publish = (): boolean => {
       const live = current();
-      const fromNow = assetFromKey(live.querySelector<HTMLSelectElement>('[name="from"]')!.value);
-      const toNow = assetFromKey(live.querySelector<HTMLSelectElement>('[name="to"]')!.value);
+      const fromNow = assetFromKey(live.querySelector<HTMLInputElement>('[name="from"]')!.value);
+      const toNow = assetFromKey(live.querySelector<HTMLInputElement>('[name="to"]')!.value);
       const pay = num(live.querySelector('[name="pay"]'));
       const receive = num(live.querySelector('[name="receive"]'));
       const slip = slipFraction(live);
@@ -4380,6 +4661,12 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
 
   root.addEventListener('click', (ev) => {
     const el = ev.target as HTMLElement;
+    const pickBtn = el.closest<HTMLButtonElement>('[data-token-pick]');
+    if (pickBtn?.dataset.tokenPick) {
+      ev.preventDefault();
+      void openTokenPicker(pickBtn.dataset.tokenPick as PickSide);
+      return;
+    }
     const go = el.closest<HTMLButtonElement>('[data-sign-main]');
     if (go) {
       ev.preventDefault();
@@ -4693,8 +4980,8 @@ const xdefiSub = el.closest<HTMLButtonElement>('[data-xdefi-sub]');
     }
     if (el.closest('[data-swap-flip]')) {
       const form = el.closest<HTMLFormElement>('form');
-      const from = form?.querySelector<HTMLSelectElement>('[name="from"]');
-      const to = form?.querySelector<HTMLSelectElement>('[name="to"]');
+      const from = form?.querySelector<HTMLInputElement>('[name="from"]');
+      const to = form?.querySelector<HTMLInputElement>('[name="to"]');
       if (from && to) {
         const tmp = from.value;
         from.value = to.value;

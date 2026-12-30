@@ -1,0 +1,26 @@
+/* Trade / Swap token picker: searchable list of every token of the current ledger. */
+.token-pill.token-pill-pick { cursor: pointer; }
+.token-pick-btn { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: inherit; cursor: pointer; -webkit-appearance: none; appearance: none; min-height: 24px; }
+.token-pick-btn .chev { opacity: 0.7; font-size: 0.85em; }
+.tok-pick-overlay { position: fixed; inset: 0; z-index: 120; display: flex; align-items: flex-end; justify-content: center; background: rgba(2, 6, 12, 0.62); }
+.tok-pick-sheet { display: flex; flex-direction: column; width: 100%; max-width: 520px; height: min(82vh, 720px); max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px); border: 1px solid #1f2937; border-bottom: 0; border-radius: 16px 16px 0 0; background: #0b0f17; color: #e5e7eb; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
+@media (min-width: 760px) { .tok-pick-overlay { align-items: center; } .tok-pick-sheet { border-bottom: 1px solid #1f2937; border-radius: 16px; height: min(76vh, 680px); } }
+.tok-pick-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: 16px; }
+.tok-pick-close { width: 44px; height: 44px; border: 0; background: transparent; color: inherit; font-size: 26px; line-height: 1; cursor: pointer; }
+.tok-pick-search { width: 100%; box-sizing: border-box; min-height: 44px; margin: 4px 0 8px; padding: 0 10px; border-radius: 12px; border: 1px solid #1f2937; background: #111827; color: inherit; font: inherit; font-size: 16px; }
+.tok-pick-search::placeholder { font-size: 13.5px; }
+.tok-pick-search:focus { outline: none; border-color: #2dd4bf; }
+.tok-pick-list { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.tok-pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 8px; border: 0; border-bottom: 1px solid rgba(31, 41, 55, 0.6); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; box-sizing: border-box; }
+.tok-pick-row:hover, .tok-pick-row:focus-visible { background: rgba(45, 212, 191, 0.08); }
+.tok-pick-row.is-blocked { opacity: 0.55; cursor: not-allowed; }
+.tok-pick-icon { flex: 0 0 28px; display: inline-flex; }
+.tok-pick-icon .asset-icon { width: 28px; height: 28px; }
+.tok-pick-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.tok-pick-code { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tok-pick-sub { font-size: 12px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tok-pick-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; flex: 0 1 auto; }
+.tok-pick-empty { padding: 20px 8px; color: #94a3b8; text-align: center; }
+html.xapp[data-xapp-style="light"] .tok-pick-sheet, html[data-xapp-style="light"] .tok-pick-sheet { background: #ffffff; color: #0f172a; border-color: #e2e8f0; }
+html.xapp[data-xapp-style="light"] .tok-pick-search, html[data-xapp-style="light"] .tok-pick-search { background: #f1f5f9; border-color: #e2e8f0; }
+html.xapp[data-xapp-style="light"] .tok-pick-row, html[data-xapp-style="light"] .tok-pick-row { border-bottom-color: #e2e8f0; }
