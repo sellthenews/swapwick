@@ -27,6 +27,8 @@ export interface IssuerFlags {
   lookalike: boolean;
   verified?: boolean;
   holders?: number;
+  liquidityWarning?: boolean;
+  unverified?: boolean;
 }
 
 export function lookalikeWarning(currency: string, issuer: string): boolean {

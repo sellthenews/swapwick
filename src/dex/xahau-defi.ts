@@ -22,7 +22,7 @@ export const DEFAULT_REWARD_DELAY_SEC = 2_600_000;
 export const RIPPLE_EPOCH_OFFSET_SEC = 946_684_800;
 
 export interface ProtocolXAmmPoolDef {
-  id: 'elp' | 'xlp' | 'rlp';
+  id: string;
   lpCode: string;
   poolAccount: string;
   iouCode: string;
@@ -70,7 +70,7 @@ export const PROTOCOL_X_DAO = {
 } as const;
 
 export interface ProtocolXLendingPoolDef {
-  id: 'lxh' | 'lev';
+  id: string;
   lpCode: string;
   poolAccount: string;
   assetCode: string;
@@ -81,6 +81,26 @@ export interface ProtocolXLendingPoolDef {
 }
 
 export const PROTOCOL_X_LENDING_NAMESPACE = '263EC529D0F9E67191C9027667DD6B5AC9473EEAC14B3E5E266AC927E55C779B';
+
+let discoveredAmmPools: readonly ProtocolXAmmPoolDef[] | null = null;
+let discoveredLendingPools: readonly ProtocolXLendingPoolDef[] | null = null;
+
+/** Register pools discovered live from the Xahau ledger; empty arrays keep the hardcoded fallback. */
+export function setDiscoveredProtocolXPools(
+  amm: readonly ProtocolXAmmPoolDef[],
+  lending: readonly ProtocolXLendingPoolDef[],
+): void {
+  discoveredAmmPools = amm.length > 0 ? amm : null;
+  discoveredLendingPools = lending.length > 0 ? lending : null;
+}
+
+export function getActiveProtocolXAmmPools(): readonly ProtocolXAmmPoolDef[] {
+  return discoveredAmmPools && discoveredAmmPools.length > 0 ? discoveredAmmPools : PROTOCOL_X_AMM_POOLS;
+}
+
+export function getActiveProtocolXLendingPools(): readonly ProtocolXLendingPoolDef[] {
+  return discoveredLendingPools && discoveredLendingPools.length > 0 ? discoveredLendingPools : PROTOCOL_X_LENDING_POOLS;
+}
 
 export const PROTOCOL_X_LENDING_POOLS: readonly ProtocolXLendingPoolDef[] = [
   {
@@ -926,7 +946,7 @@ export function findProtocolXAmmPoolForPair(
   const fromNative = fromCode === 'XAH' && !from.issuer;
   const toNative = toCode === 'XAH' && !to.issuer;
   if (fromNative === toNative) return null;
-  for (const pool of PROTOCOL_X_AMM_POOLS) {
+  for (const pool of getActiveProtocolXAmmPools()) {
     if (fromNative && toCode === pool.iouCode.toUpperCase() && to.issuer === pool.iouIssuer) {
       return { pool, direction: 'xahToIou' };
     }
@@ -1348,6 +1368,8 @@ interface LedgerResult {
 }
 
 export async function fetchXahauDefiSnapshot(userAccount: string | null): Promise<XahauDefiSnapshot> {
+  const activeAmmPools = getActiveProtocolXAmmPools();
+  const activeLendingPools = getActiveProtocolXLendingPools();
   const userHex = userAccount ? decodeClassicAddressToHex(userAccount) : null;
   const [
     ledgerRes,
@@ -1362,7 +1384,7 @@ export async function fetchXahauDefiSnapshot(userAccount: string | null): Promis
     xahauDirectRpc<LedgerResult>('ledger', { ledger_index: 'validated' }),
     fetchNamespaceEntries(XAHAU_GENESIS_ACCOUNT, XAHAU_GENESIS_NAMESPACE),
     Promise.all(
-      PROTOCOL_X_AMM_POOLS.map((p) =>
+      activeAmmPools.map((p) =>
         fetchNamespaceEntries(p.poolAccount, p.namespace, [hookStateGlobalKey('01'), hookStateGlobalKey('C1')]),
       ),
     ),
@@ -1372,7 +1394,7 @@ export async function fetchXahauDefiSnapshot(userAccount: string | null): Promis
       ...(userHex ? [hookStateAccountKey('12', userHex)] : []),
     ]),
     Promise.all(
-      PROTOCOL_X_LENDING_POOLS.map((p) =>
+      activeLendingPools.map((p) =>
         fetchNamespaceEntries(p.poolAccount, p.namespace, [
           hookStateGlobalKey('01'),
           hookStateGlobalKey('C1'),
@@ -1448,7 +1470,7 @@ export async function fetchXahauDefiSnapshot(userAccount: string | null): Promis
     }).catch(() => null),
   ]);
 
-  const ammPools: XahauAmmPoolView[] = PROTOCOL_X_AMM_POOLS.map((def, idx) => {
+  const ammPools: XahauAmmPoolView[] = activeAmmPools.map((def, idx) => {
     const state = decodeAmmPoolState(ammNsList[idx]?.namespace_entries ?? []);
     const userLpBalance = userAccount ? lineBal(def.lpCode, def.poolAccount) : 0;
     const userIouBalance = userAccount ? lineBal(def.iouCode, def.iouIssuer) : 0;
@@ -1466,7 +1488,7 @@ export async function fetchXahauDefiSnapshot(userAccount: string | null): Promis
   const daoDecoded = decodeDaoStakingState(daoNs.namespace_entries ?? [], userHex);
   const userXxxBalance = userAccount ? lineBal(PROTOCOL_X_DAO.tokenCode, PROTOCOL_X_DAO.account) : 0;
 
-  const lendingPools: XahauLendingPoolView[] = PROTOCOL_X_LENDING_POOLS.map((def, idx) => {
+  const lendingPools: XahauLendingPoolView[] = activeLendingPools.map((def, idx) => {
     const state = decodeLendingPoolState(lendingNsList[idx]?.namespace_entries ?? [], def.side, userHex);
     const userLpBalance = userAccount ? lineBal(def.lpCode, def.poolAccount) : 0;
     const userAssetBalance = userAccount

@@ -59,13 +59,13 @@ import { clearWatchedAddresses } from './account-scope';
 import { cancelOfferSummary, formatDistancePct, groupOrders, type OrderGroup, type OrderOffer, type PricedOrder } from './order-groups';
 import { computePnl, limitSellProfit, parseWalletTx, unrealizedFromHoldings, xrpPerTokenFromOffers, bookTouchFromOffers, markFromTouch, WIDE_SPREAD, type CostLot, type LimitSell, type ParsedWalletTx, type PnlReport } from './wallet-pnl';
 import { ensureWalletPnl, latestPnlReport, onPnlReport, setPnlLedgerSource } from './wallet-ui';
-import { xahauTokenInfo } from './xahau-pairs';
+import { getDiscoveredXahauTokens, loadXahauPairs, xahauTokenInfo } from './xahau-pairs';
 import { pinNativeFirst, isNativeCode } from './native-first';
 import { lookalikeWarning, type IssuerFlags } from './issuers';
 import { verificationBadge, verifiedIsStablecoin, verifyToken } from './token-verification';
 import {
-  PROTOCOL_X_AMM_POOLS,
-  PROTOCOL_X_LENDING_POOLS,
+  getActiveProtocolXAmmPools,
+  getActiveProtocolXLendingPools,
   buildClaimRewardTx,
   buildDaoProfitClaimTx,
   buildDaoRvnClaimTx,
@@ -419,6 +419,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       if (f.clawback) parts.push(`<span class="dex-badge warn">${escapeHtml(t('dex.clawback'))}</span>`);
       if (f.requireAuth) parts.push(`<span class="dex-badge warn">${escapeHtml(t('dex.requireAuth'))}</span>`);
       if (f.hooks) parts.push(`<span class="dex-badge warn">Hook</span>`);
+      if (f.liquidityWarning) parts.push(`<span class="dex-badge warn">${escapeHtml(t('dex.lowLiquidity'))}</span>`);
+      if (f.unverified && !f.verified) parts.push(`<span class="dex-badge warn">${escapeHtml(t('dex.unverified'))}</span>`);
       if (f.holders) parts.push(`<span class="dex-badge">${escapeHtml(t('dex.holders', { n: fmt(f.holders) }))}</span>`);
       const warn = f.lookalike ? `<p class="dex-warn" role="note">${escapeHtml(t('dex.lookalike', { code: tok }))}</p>` : '';
       badges.push(
@@ -477,6 +479,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         f.verified = meta.verified;
         f.blackholed = meta.blackholed;
         f.holders = meta.holders;
+        if (meta.warning === 'frozen') f.globalFreeze = true;
+        if (meta.warning === 'lookalike') f.lookalike = true;
+        if (meta.warning === 'liquidity') f.liquidityWarning = true;
+        if (meta.unverified) f.unverified = true;
       }
       try {
         const info = await ledgerRpc<{ account_data?: Record<string, unknown> }>(net, 'account_info', { account: tok.issuer, ledger_index: 'validated' });
@@ -566,6 +572,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     xahauDefiUi.error = '';
     xahauDefiFlight = (async () => {
       try {
+        await loadXahauPairs().catch(() => []);
         xahauDefiSnap = await fetchXahauDefiSnapshot(addr);
         xahauDefiUi.error = '';
         requestElpFeeYield();
@@ -1282,6 +1289,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     // Xahau: offer the Protocol X tokens from our AMM / staking / lending pools even when the wallet holds none.
     // Pool LP tokens and lending receipts (ELP, XLP, RLP, LXH, LEV) are not bought on the DEX; offer only tradable tokens.
     if (ledger === 'xahau') for (const t of XAHAU_PROTOCOL_X_TOKENS) if (!isXahauPoolReceipt({ currency: t.code, issuer: t.issuer })) add({ currency: t.code, issuer: t.issuer });
+    if (ledger === 'xahau') for (const t of getDiscoveredXahauTokens()) if (!t.warning && !isXahauPoolReceipt({ currency: t.currency, issuer: t.issuer })) add({ currency: t.currency, issuer: t.issuer });
     if (ledger === 'xahau') for (const p of CURATED_XAHAU_PAIRS) if (p.quoteIssuer) add({ currency: p.quote, issuer: p.quoteIssuer });
     return pinNativeFirst(list, (asset) => isNativeCode(asset.currency, asset.issuer, NATIVE[ledger]));
   }
@@ -4909,18 +4917,18 @@ const xdefiSub = el.closest<HTMLButtonElement>('[data-xdefi-sub]');
           if (!(amt > 0)) { setXahauDefiNote('Podaj poprawną kwotę XXX.', xk); render(); return; }
           askXahauDefiConfirm(buildDaoUnstakeTx(addr, amt), xk, t('xdefi.cfUnstake', { a: xdefiAmt(amt) }));
         } else if (xk === 'amm-add') {
-          const pool = PROTOCOL_X_AMM_POOLS.find((p) => p.id === form.dataset.poolId);
+          const pool = getActiveProtocolXAmmPools().find((p) => p.id === form.dataset.poolId);
           const xahAmt = num(form.querySelector<HTMLInputElement>('[name="xah"]')!);
           const iouAmt = num(form.querySelector<HTMLInputElement>('[name="iou"]')!);
           if (!pool || !(xahAmt > 0) || !(iouAmt > 0)) { setXahauDefiNote('Podaj kwotę XAH i tokena.', xk); render(); return; }
           askXahauDefiConfirm(buildProtocolXAmmAddTx(addr, pool, xahAmt, iouAmt), xk, t('xdefi.cfAmmAdd', { a: xdefiAmt(xahAmt), b: xdefiAmt(iouAmt), t: pool.iouCode, lp: pool.lpCode }));
         } else if (xk === 'amm-rem') {
-          const pool = PROTOCOL_X_AMM_POOLS.find((p) => p.id === form.dataset.poolId);
+          const pool = getActiveProtocolXAmmPools().find((p) => p.id === form.dataset.poolId);
           const lpAmt = num(form.querySelector<HTMLInputElement>('[name="lp"]')!);
           if (!pool || !(lpAmt > 0)) { setXahauDefiNote('Podaj poprawną kwotę LP.', xk); render(); return; }
           askXahauDefiConfirm(buildProtocolXAmmRemoveTx(addr, pool, lpAmt), xk, t('xdefi.cfAmmRem', { a: xdefiAmt(lpAmt), lp: pool.lpCode }));
         } else if (xk === 'lend-dep' || xk === 'lend-burn' || xk === 'lend-wit') {
-          const pool = PROTOCOL_X_LENDING_POOLS.find((p) => p.id === form.dataset.lendId);
+          const pool = getActiveProtocolXLendingPools().find((p) => p.id === form.dataset.lendId);
           const amt = num(form.querySelector<HTMLInputElement>('[name="amount"]')!);
           if (!pool || !(amt > 0)) { setXahauDefiNote('Podaj poprawną kwotę.', xk); render(); return; }
           if (xk === 'lend-dep') askXahauDefiConfirm(buildLendingDepositTx(addr, pool, amt), xk, t(pool.side === 'I' ? 'xdefi.cfLendDepEvr' : 'xdefi.cfLendDep', { a: xdefiAmt(amt), t: pool.assetCode, lp: pool.lpCode }));

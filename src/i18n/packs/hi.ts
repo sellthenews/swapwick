@@ -701,6 +701,7 @@ export const messages: Record<string, string> = {
     'dex.openXaman': 'Xaman में जाँचें और हस्ताक्षर करें…',
     'dex.partial': 'ऑर्डर बुक में केवल {n} उपलब्ध',
     'dex.lowLiquidity': 'Low liquidity',
+  'dex.unverified': 'असत्यापित',
     'dex.poolReceipt': 'Pool or lending token — deposit in the Pools tab',
     'dex.noLiquidity': 'No liquidity for this pair',
     'dex.pickPair': 'XRPL या Xahau की जोड़ी चुनें',

@@ -701,6 +701,7 @@ export const messages: Record<string, string> = {
     'dex.openXaman': '请在 Xaman 中检查并签名…',
     'dex.partial': '订单簿中仅有 {n}',
     'dex.lowLiquidity': 'Low liquidity',
+  'dex.unverified': '未验证',
     'dex.poolReceipt': 'Pool or lending token — deposit in the Pools tab',
     'dex.noLiquidity': 'No liquidity for this pair',
     'dex.pickPair': '请选择 XRPL 或 Xahau 交易对',

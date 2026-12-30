@@ -350,6 +350,7 @@ export const messages: Record<string, string> = {
     'dex.openXaman': 'Check and sign in Xaman…',
     'dex.partial': 'only {n} available in the book',
     'dex.lowLiquidity': 'Low liquidity',
+  'dex.unverified': 'Unverified',
     'dex.poolReceipt': 'Pool or lending token — deposit in the Pools tab',
     'dex.noLiquidity': 'No liquidity for this pair',
     'dex.pickPair': 'Pick an XRPL or Xahau pair',

@@ -63,6 +63,13 @@ export const XAHAU_POOL_RECEIPT_ISSUERS: ReadonlySet<string> = new Set([
   'rLoANdfWMtXnv2xYKsTDDkrEDyH71bMUfw', // LEV
 ]);
 
+const discoveredPoolReceiptIssuers = new Set<string>();
+
+export function registerXahauPoolReceiptIssuers(issuers: Iterable<string>): void {
+  discoveredPoolReceiptIssuers.clear();
+  for (const issuer of issuers) if (issuer) discoveredPoolReceiptIssuers.add(issuer);
+}
+
 export function isXahauPoolReceipt(a: MarketAsset): boolean {
-  return Boolean(a.issuer && XAHAU_POOL_RECEIPT_ISSUERS.has(a.issuer));
+  return Boolean(a.issuer && (XAHAU_POOL_RECEIPT_ISSUERS.has(a.issuer) || discoveredPoolReceiptIssuers.has(a.issuer)));
 }
