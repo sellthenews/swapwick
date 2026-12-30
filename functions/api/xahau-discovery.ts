@@ -23,7 +23,7 @@ const XAHAU_RPC_URL = 'https://xahau.network/';
 
 // Stay comfortably under Cloudflare's 50-subrequest limit per Pages Function invocation:
 // 2 index/ticker fetches + up to 34 account_info + up to 8 gateway_balances <= 44 subrequests.
-const MAX_CANDIDATE_ACCOUNTS = 34;
+const MAX_CANDIDATE_ACCOUNTS = 38;
 
 interface Ctx {
   request: Request;
@@ -97,18 +97,21 @@ export async function onRequestGet(ctx: Ctx): Promise<Response> {
   const indexTokens = Array.isArray(indexBody?.data) ? indexBody.data : [];
   const tickers = Array.isArray(tickersBody) ? tickersBody : [];
 
-  // Select top issuers by trust_count + any actively traded issuers from 30d tickers
+  // Select top issuers by trust_count first (captures all Protocol X AMM & Lending pools + major tokens),
+  // then fill remaining slots with any other actively traded issuers from 30d tickers.
   const candidateSet = new Set<string>();
+  for (const tok of indexTokens) {
+    if (candidateSet.size >= MAX_CANDIDATE_ACCOUNTS) break;
+    if (typeof tok.issuer === 'string') candidateSet.add(tok.issuer);
+  }
   for (const row of tickers) {
+    if (candidateSet.size >= MAX_CANDIDATE_ACCOUNTS) break;
     for (const side of [row.base, row.counter]) {
+      if (candidateSet.size >= MAX_CANDIDATE_ACCOUNTS) break;
       if (typeof side === 'string' && side.includes('_')) {
         candidateSet.add(side.slice(0, side.indexOf('_')));
       }
     }
-  }
-  for (const tok of indexTokens) {
-    if (candidateSet.size >= MAX_CANDIDATE_ACCOUNTS) break;
-    if (typeof tok.issuer === 'string') candidateSet.add(tok.issuer);
   }
   const candidates = [...candidateSet].slice(0, MAX_CANDIDATE_ACCOUNTS);
 

@@ -119,7 +119,9 @@ test('buildXahauDiscovery ranks by volume & holders, drops dead tokens, flags fr
     // Healthy migrated NEW EVR
     { base: `${NEW_EVR}_EVR`, counter: 'XAH', base_volume: 50000, counter_volume: 100000, exchanges: 120, high: 2.5, low: 1.8, last: 2.0 },
     // Post-hack collapsed OLD EVR (>95% drop)
-    { base: `${OLD_EVR}_EVR`, counter: 'XAH', base_volume: 5000000, counter_volume: 10000000, exchanges: 5000, high: 5.99, low: 0.05, last: 0.09 },
+    { base: `${OLD_EVR}_EVR`, counter: 'XAH', base_volume: 5000000, counter_volume: 10000000, exchanges: 5000, first: 5.4, high: 5.99, low: 0.05, last: 0.09 },
+    // Single outlier wick on RVN must NOT trigger liquidity collapse warning
+    { base: `${RVN_ISSUER}_RVN`, counter: 'XAH', base_volume: 26000, counter_volume: 57000, exchanges: 166, first: 2.38, high: 33.88, low: 1.56, last: 1.56 },
   ];
 
   const result = buildXahauDiscovery(indexTokens, tickers, {
@@ -138,6 +140,7 @@ test('buildXahauDiscovery ranks by volume & holders, drops dead tokens, flags fr
   // Warnings assigned properly
   const byId = new Map(result.tokens.map((t) => [`${t.currency}.${t.issuer}`, t]));
   assert.equal(byId.get(`XXX.${XXX_ISSUER}`)?.warning, undefined);
+  assert.equal(byId.get(`RVN.${RVN_ISSUER}`)?.warning, undefined);
   assert.equal(byId.get(`EVR.${NEW_EVR}`)?.warning, undefined);
   assert.equal(byId.get(`EVR.${OLD_EVR}`)?.warning, 'liquidity');
   assert.equal(byId.get(`XXX.${FAKE_XXX}`)?.warning, 'lookalike');

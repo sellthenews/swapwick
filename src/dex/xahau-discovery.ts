@@ -416,6 +416,7 @@ export function buildXahauDiscovery(
     const quoteVol = num(raw.counter_volume);
     const exchanges = Math.floor(num(raw.exchanges));
     const last = num(raw.last) > 0 ? num(raw.last) : null;
+    const first = num(raw.first);
     const high = num(raw.high);
     const low = num(raw.low);
 
@@ -429,8 +430,8 @@ export function buildXahauDiscovery(
       const tok = ensureToken(base.currency, base.issuer);
       tok.volume30d += xahVolume;
       tok.exchanges30d += exchanges;
-      // Sharp >95% price collapse on a traded XAH pair indicates drained liquidity / exploit
-      if (quote.currency === 'XAH' && !quote.issuer && exchanges >= 5 && high > 0 && last !== null && last / high < 0.05) {
+      // Sharp >95% price collapse from BOTH opening and high price (ignores single-trade outlier wicks)
+      if (quote.currency === 'XAH' && !quote.issuer && exchanges >= 5 && first > 0 && high > 0 && last !== null && last / first < 0.05 && last / high < 0.05) {
         tok.collapsed = true;
       }
     }
@@ -438,8 +439,8 @@ export function buildXahauDiscovery(
       const tok = ensureToken(quote.currency, quote.issuer);
       tok.volume30d += xahVolume;
       tok.exchanges30d += exchanges;
-      // Inverted pair (XAH / TOKEN): token price in XAH is 1/last, peak price in XAH is 1/low
-      if (base.currency === 'XAH' && !base.issuer && exchanges >= 5 && low > 0 && last !== null && low / last < 0.05) {
+      // Inverted pair (XAH / TOKEN): token price in XAH is 1/last, open is 1/first, peak is 1/low
+      if (base.currency === 'XAH' && !base.issuer && exchanges >= 5 && first > 0 && low > 0 && last !== null && first / last < 0.05 && low / last < 0.05) {
         tok.collapsed = true;
       }
     }
