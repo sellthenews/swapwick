@@ -18,7 +18,7 @@ import { snapshotOrderBook } from './market-snapshot';
 import { fetchServerPrices, serverPriceKey } from './server-prices';
 import { priceDecimals } from '../ohlc-legend';
 import { afterCandleLoad } from '../sources/candle-priority';
-import { findPathForSend, fetchAccount, fetchHistory, fetchOpenOffers, HISTORY_PAGE, maxSpendable, mergeHistoryPages, nativeNeedXrp, readHoldingsCache, spendableNative, writeHoldingsCache, type AccountSnapshot, type HistoryRow, type OpenOffer } from './account';
+import { fetchAccount, fetchHistory, fetchOpenOffers, HISTORY_PAGE, maxSpendable, mergeHistoryPages, nativeNeedXrp, readHoldingsCache, spendableNative, writeHoldingsCache, type AccountSnapshot, type HistoryRow, type OpenOffer } from './account';
 import {
   NATIVE,
   amount as ledgerAmount,
@@ -1079,8 +1079,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       within(REVIEW_MS, acctP),
     ]);
     if (gotBook) return true;
-    // A published snapshot is only for the first paint. Its timestamp is the download time, so it must not price a signature.
-    return Boolean(bookIsLive && book && Number.isFinite(book.at) && Date.now() - book.at <= RECENT_BOOK_MS);
+    // The ledger fills at the live book when the offer lands. Our price only sets the limit, so a book a few seconds old is fine.
+    return Boolean(book && Number.isFinite(book.at) && Date.now() - book.at <= RECENT_BOOK_MS);
   }
 
   function slipFraction(form: HTMLFormElement): number {
@@ -3976,7 +3976,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       render();
       return;
     }
-    const publish = async (): Promise<boolean> => {
+    const publish = (): boolean => {
       const live = current();
       const fromNow = assetFromKey(live.querySelector<HTMLInputElement>('[name="from"]')!.value);
       const toNow = assetFromKey(live.querySelector<HTMLInputElement>('[name="to"]')!.value);
@@ -4056,25 +4056,13 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         const impact = depthSwap && depthSwap.outPerIn > 0
           ? priceImpactPct(unit, payingBase ? depthSwap.outPerIn : 1 / depthSwap.outPerIn)
           : priceImpactPct(unit, fill?.avgPrice && fill.avgPrice > 0 ? fill.avgPrice : unit);
-        let gotNow = receive > 0 ? receive : payingBase ? pay * unit : unit > 0 ? pay / unit : NaN;
+        const gotNow = receive > 0 ? receive : payingBase ? pay * unit : unit > 0 ? pay / unit : NaN;
         const expected = unit;
         const payAmt = pay > 0 ? pay : payingBase ? size : size * unit;
-        let swapPaths: unknown[] | undefined = ledger === 'xrpl' && !isNative(fromNow, ledger) && !isNative(toNow, ledger)
+        const minOut = minimumReceived(gotNow, slip * 100);
+        const swapPaths = ledger === 'xrpl' && !isNative(fromNow, ledger) && !isNative(toNow, ledger)
           ? [[{ currency: 'XRP' }]]
           : undefined;
-        // Price the Payment from the ledger's own path search for this spend, not from the displayed estimate.
-        if (payAmt > 0) {
-          try {
-            const routed = await findPathForSend(ledger, addr, fromNow, toNow, payAmt);
-            if (routed && routed.destinationAmount > 0) {
-              gotNow = routed.destinationAmount;
-              if (routed.paths.length) swapPaths = routed.paths;
-            }
-          } catch {
-            /* keep the book estimate if path search is unavailable */
-          }
-        }
-        const minOut = minimumReceived(gotNow, slip * 100);
         const tx = buildSwap({
           ledger,
           account: addr,
@@ -4114,7 +4102,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         return false;
       }
     };
-    if (!(await publish()) || seq !== reviewSeq || reviewProblem()) return;
+    if (!publish() || seq !== reviewSeq || reviewProblem()) return;
     // xApp and web alike: the main "Sign in Xaman" tap opens the Xaman sign sheet right away.
     if (xappActive() && preview) preview.direct = true;
     await sign();

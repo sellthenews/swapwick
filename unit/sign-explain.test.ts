@@ -10,7 +10,7 @@ const panel = readFileSync(new URL('../src/dex/panel.ts', import.meta.url), 'utf
 test('xApp: Trade (Market and Limit) and Swap sign in one click; the main button opens the Xaman sheet directly', () => {
   const stops = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n\s*if \(xappActive\(\)\) return;/g) ?? [];
   assert.equal(stops.length, 0, 'previewTrade and previewSwap no longer stop before sign() in the xApp');
-  const direct = panel.match(/if \(!\(?(?:await )?publish\(\)\)? \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n(?:\s*\/\/[^\n]*\n)?\s*if \(xappActive\(\) && preview\) preview\.direct = true;\n\s*(?:void|await) sign\(\);/g) ?? [];
+  const direct = panel.match(/if \(!publish\(\) \|\| seq !== reviewSeq \|\| reviewProblem\(\)\) return;\n(?:\s*\/\/[^\n]*\n)?\s*if \(xappActive\(\) && preview\) preview\.direct = true;\n\s*(?:void|await) sign\(\);/g) ?? [];
   assert.equal(direct.length, 2, 'previewTrade and previewSwap go straight to sign()');
   // No second "Sign in Xaman" / "Cancel" review card for Trade and Swap.
   assert.doesNotMatch(panel, /data-sign-explain/);
