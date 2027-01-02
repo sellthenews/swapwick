@@ -3,7 +3,7 @@
 
 import { ledgerRpc } from '../sources/ledger-rpc';
 import { amountValue, getDexNetwork, rippleToUnix, type LedgerAmount } from '../sources/dex-networks';
-import { decodeXrplCurrency } from '../sources/ledger-tokens';
+import { decodeXrplCurrency, encodeXrplCurrency } from '../sources/ledger-tokens';
 import type { LedgerId } from './tx';
 
 export interface Balance {
@@ -306,6 +306,48 @@ export interface PathQuote {
 }
 
 /** Ask the ledger for the cheapest way to deliver `receive` of `to`, paying with `from`. */
+
+export interface SendQuote {
+  destinationAmount: number;
+  paths: unknown[];
+}
+
+/** Ask the ledger how much of `to` a spend of `send` of `from` can deliver to the same account. */
+export async function findPathForSend(
+  ledger: LedgerId,
+  account: string,
+  from: { currency: string; issuer?: string },
+  to: { currency: string; issuer?: string },
+  send: number,
+): Promise<SendQuote | null> {
+  if (!(send > 0)) return null;
+  const n = net(ledger);
+  const sourceCurrencies = [from.issuer ? { currency: encodeXrplCurrency(from.currency), issuer: from.issuer } : { currency: 'XRP' }];
+  const sendMax = from.issuer ? { currency: encodeXrplCurrency(from.currency), issuer: from.issuer, value: formatPathValue(send) } : String(Math.floor(send * 1_000_000 + 1e-9));
+  const destinationAmount = to.issuer
+    ? { currency: encodeXrplCurrency(to.currency), issuer: to.issuer, value: '-1' }
+    : '-1';
+  const res = await ledgerRpc<{ alternatives?: Array<{ destination_amount?: LedgerAmount; paths_computed?: unknown[] }> }>(n, 'ripple_path_find', {
+    source_account: account,
+    destination_account: account,
+    destination_amount: destinationAmount,
+    send_max: sendMax,
+    source_currencies: sourceCurrencies,
+    ledger_index: 'validated',
+  });
+  let best: SendQuote | null = null;
+  for (const alt of res.alternatives ?? []) {
+    const v = amountValue(alt.destination_amount, n.native);
+    if (!v || !(v.value > 0)) continue;
+    if (!best || v.value > best.destinationAmount) best = { destinationAmount: v.value, paths: alt.paths_computed ?? [] };
+  }
+  return best;
+}
+
+function formatPathValue(value: number): string {
+  return Number(value.toPrecision(15)).toString();
+}
+
 export async function findPath(
   ledger: LedgerId,
   account: string,

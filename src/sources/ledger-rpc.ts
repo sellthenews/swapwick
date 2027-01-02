@@ -431,7 +431,52 @@ function publicFallbacks(urls: string[]): string[] {
   return out;
 }
 
-/** Proxy first. A 429 or 5xx waits, then each public node is tried on its own. */
+
+/** A validated ledger older than this is from a node that stopped following the network. */
+export const STALE_LEDGER_MS = 120_000;
+const FRESHNESS_CACHE_MS = 20_000;
+const freshnessCache = new Map<string, { at: number; fresh: boolean }>();
+
+/** Ripple close_time is seconds since 2000-01-01. Missing close time is treated as fresh. */
+export function ledgerCloseIsFresh(closeTime: unknown, nowMs = Date.now(), maxAgeMs = STALE_LEDGER_MS): boolean {
+  const ct = Number(closeTime);
+  if (!Number.isFinite(ct) || ct <= 0) return true;
+  const closeMs = (ct + 946_684_800) * 1000;
+  return nowMs - closeMs <= maxAgeMs;
+}
+
+function closeTimeOf(result: Record<string, unknown> | null | undefined): unknown {
+  if (!result) return undefined;
+  const ledger = (result.ledger ?? result) as { close_time?: unknown };
+  return ledger.close_time;
+}
+
+async function proxyLedgerFresh(proxy: string): Promise<boolean> {
+  const key = 'proxy:' + proxy;
+  const hit = freshnessCache.get(key);
+  if (hit && Date.now() - hit.at < FRESHNESS_CACHE_MS) return hit.fresh;
+  try {
+    const result = await callWorkerRpc(proxy, { method: 'ledger', params: [{ ledger_index: 'validated' }] }, 4_000);
+    const fresh = ledgerCloseIsFresh(closeTimeOf(result));
+    freshnessCache.set(key, { at: Date.now(), fresh });
+    return fresh;
+  } catch {
+    return false;
+  }
+}
+
+async function nodeLedgerFresh(url: string): Promise<boolean> {
+  const key = 'node:' + url;
+  const hit = freshnessCache.get(key);
+  if (hit && Date.now() - hit.at < FRESHNESS_CACHE_MS) return hit.fresh;
+  const outcome = await callOfficialRpc(url, { method: 'ledger', params: [{ ledger_index: 'validated' }] }, 4_000);
+  if (!outcome.ok) return true;
+  const fresh = ledgerCloseIsFresh(closeTimeOf(outcome.result));
+  freshnessCache.set(key, { at: Date.now(), fresh });
+  return fresh;
+}
+
+/** Proxy first. A 429 or 5xx waits, then each public node is tried on its own. A source whose validated ledger is stale is skipped. */
 async function tryProxyThenNodes(
   urls: string[],
   payload: unknown,
@@ -441,7 +486,8 @@ async function tryProxyThenNodes(
   if (proxy) {
     try {
       const result = await callWorkerRpc(proxy, payload, SLOW_PROXY_TIMEOUT_MS);
-      return { result, retryable: false, error: '' };
+      if (await proxyLedgerFresh(proxy)) return { result, retryable: false, error: '' };
+      proxyError = 'stale ledger from proxy';
     } catch (err) {
       proxyError = ledgerErrorMessage(err);
       if (/429|502|503|504/.test(proxyError)) await sleep(retryDelayMs(proxyError, 0));
@@ -449,8 +495,9 @@ async function tryProxyThenNodes(
   }
   for (const url of publicFallbacks(urls)) {
     const outcome = await callOfficialRpc(url, payload, 4_000);
-    if (outcome.ok) return { result: outcome.result, retryable: false, error: '' };
-    if (outcome.retryable && /429|502|503|504/.test(outcome.error)) await sleep(retryDelayMs(outcome.error, 0));
+    if (outcome.ok && (await nodeLedgerFresh(url))) return { result: outcome.result, retryable: false, error: '' };
+    if (outcome.ok) proxyError = proxyError || 'stale ledger from ' + url;
+    if (!outcome.ok && outcome.retryable && /429|502|503|504/.test(outcome.error)) await sleep(retryDelayMs(outcome.error, 0));
   }
   return { result: null, retryable: true, error: proxyError };
 }
