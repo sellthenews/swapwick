@@ -21,6 +21,8 @@ import { exchangeMeta, listingMeta } from './sources/exchange-meta';
 import { lookupDexPair } from './sources/dex';
 import { pairIdentityKey } from './sources/ledger-tokens';
 import { pairVerificationBadge } from './dex/token-verification';
+import { applyChartBadgeHtml, chartPairAssets, chartPairWarnings, type ChartWarning } from './dex/chart-search-badges';
+import type { XahauBadge } from './dex/xahau-badges';
 import { isStarredPair, toggleStarredPair } from './stars';
 import { isKeptMarket } from './state-version';
 import { categoryResults } from './token-categories';
@@ -74,6 +76,39 @@ function highlight(text: string, query: string): string {
   const at = text.toLowerCase().indexOf(needle.toLowerCase());
   if (at < 0) return escapeHtml(text);
   return `${escapeHtml(text.slice(0, at))}<mark>${escapeHtml(text.slice(at, at + needle.length))}</mark>${escapeHtml(text.slice(at + needle.length))}`;
+}
+
+/** Warning badges for chart search rows. Added after the list is shown; rows and their order never change. */
+const chartFrozen = new Map<string, boolean>();
+const chartFrozenPending = new Set<string>();
+const chartFrozenQueue: Array<{ key: string; network: string; issuer: string }> = [];
+let chartFrozenActive = 0;
+const chartFrozenFailed = new Map<string, number>();
+const chartFrozenListeners = new Set<() => void>();
+let chartXahauBadges: Map<string, XahauBadge> | null = null;
+
+function pumpChartFrozen(): void {
+  while (chartFrozenActive < 4 && chartFrozenQueue.length) {
+    const job = chartFrozenQueue.shift()!;
+    chartFrozenActive++;
+    void (async () => {
+      try {
+        const [{ ledgerRpc }, { getDexNetwork }] = await Promise.all([import('./sources/ledger-rpc'), import('./sources/dex-networks')]);
+        const net = getDexNetwork(job.network);
+        if (!net) return;
+        const info = await ledgerRpc<{ account_data?: { Flags?: number } }>(net, 'account_info', { account: job.issuer, ledger_index: 'validated' });
+        const frozen = Boolean(Number(info.account_data?.Flags ?? 0) & 0x00400000);
+        chartFrozen.set(job.key, frozen);
+        if (frozen) for (const fn of chartFrozenListeners) fn();
+      } catch {
+        chartFrozenFailed.set(job.key, Date.now());
+      } finally {
+        chartFrozenPending.delete(job.key);
+        chartFrozenActive--;
+        pumpChartFrozen();
+      }
+    })();
+  }
 }
 
 export function initSymbolSearch(opts: {
@@ -407,6 +442,121 @@ export function initSymbolSearch(opts: {
     return pairVerificationBadge(ref.base, ref.baseIssuer, ref.quote, ref.quoteIssuer);
   }
 
+  let chartBadgeTimer: ReturnType<typeof setTimeout> | undefined;
+  let chartXahauLoading = false;
+  let chartFreezeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function paintChartBadges(): void {
+    if (!open) return;
+    const known = chartXahauLookup ?? undefined;
+    const labels: Record<ChartWarning, string> = {
+      frozen: t('dex.frozen'),
+      liquidity: t('dex.lowLiquidity'),
+      lookalike: t('dex.lookalikeBadge'),
+      unverified: t('dex.unverified'),
+    };
+    const network = dexNetworkId();
+    for (const row of opts.results.querySelectorAll<HTMLElement>('[data-sym-index]')) {
+      const item = visible[Number(row.dataset.symIndex)];
+      if (!item || item.sourceId !== 'dex') continue;
+      const ref = lookupDexPair(item.id);
+      const warnings = chartPairWarnings(ref, network, ref?.name, {
+        xahauBadges: chartXahauBadges,
+        xahauKnown: known,
+        isFrozen: (n, issuer) => chartFrozen.get(n + ':' + issuer) === true,
+      });
+      const html = warnings
+        .map((w) => '<span class="dex-badge ' + (w === 'frozen' ? 'bad' : 'warn') + '">' + escapeHtml(labels[w]) + '</span>')
+        .join('');
+      applyChartBadgeHtml(row, html);
+    }
+  }
+
+  let chartXahauLookup: ((currency: string, issuer: string) => { warning?: 'frozen' | 'liquidity' | 'lookalike'; unverified?: boolean } | undefined) | null = null;
+
+  function scheduleChartBadges(): void {
+    if (chartBadgeTimer !== undefined) clearTimeout(chartBadgeTimer);
+    if (chartFreezeTimer !== undefined) clearTimeout(chartFreezeTimer);
+    if (!open) return;
+    const repaint = (): void => {
+      try {
+        paintChartBadges();
+      } catch {
+        /* badges are optional; the search list stays as it was */
+      }
+    };
+    chartBadgeTimer = setTimeout(() => {
+      chartBadgeTimer = undefined;
+      if (!open) return;
+      repaint();
+      const network = dexNetworkId();
+      if (network !== 'xrpl' && network !== 'xahau') return;
+      if (network === 'xahau' && !chartXahauLoading) {
+        chartXahauLoading = true;
+        void Promise.all([import('./dex/xahau-badges'), import('./dex/xahau-pairs')])
+          .then(async ([b, pairs]) => {
+            const updateKnown = (): void => {
+              const map = new Map<string, { warning?: 'frozen' | 'liquidity' | 'lookalike'; unverified?: boolean }>();
+              for (const tk of pairs.getDiscoveredXahauTokens()) {
+                const key = b.xahauBadgeKey(tk.currency, tk.issuer);
+                const prev = map.get(key);
+                if (prev) {
+                  map.set(key, {
+                    warning: prev.warning ?? tk.warning,
+                    unverified: Boolean(prev.unverified || tk.unverified),
+                  });
+                } else map.set(key, { warning: tk.warning, unverified: tk.unverified });
+              }
+              chartXahauLookup = (currency, issuer) => map.get(b.xahauBadgeKey(currency, issuer));
+            };
+            updateKnown();
+            repaint();
+            chartXahauBadges = await b.loadXahauBadges();
+            updateKnown();
+            repaint();
+          })
+          .catch(() => {
+            /* badges are optional */
+          })
+          .finally(() => {
+            chartXahauLoading = false;
+          });
+      }
+      // Only the current search needs queued checks; don't make its badges wait behind earlier searches.
+      for (const job of chartFrozenQueue.splice(0)) chartFrozenPending.delete(job.key);
+      const issuers = new Set<string>();
+      for (const item of visible) {
+        if (item.sourceId !== 'dex') continue;
+        for (const a of chartPairAssets(lookupDexPair(item.id), network)) {
+          const key = network + ':' + a.issuer!;
+          if (!chartFrozen.has(key) && !chartFrozenPending.has(key)) issuers.add(a.issuer!);
+        }
+        if (issuers.size >= 24) break;
+      }
+      // Debounce ledger checks while the user is typing. The badges already available are shown now.
+      if (chartFreezeTimer !== undefined) clearTimeout(chartFreezeTimer);
+      chartFreezeTimer = setTimeout(() => {
+        chartFreezeTimer = undefined;
+        if (!open || dexNetworkId() !== network) return;
+        for (const issuer of [...issuers].slice(0, 24)) {
+          const key = network + ':' + issuer;
+          if (chartFrozen.has(key) || chartFrozenPending.has(key)) continue;
+          if (Date.now() - (chartFrozenFailed.get(key) ?? 0) < 60_000) continue;
+          chartFrozenPending.add(key);
+          chartFrozenQueue.push({ key, network, issuer });
+        }
+        pumpChartFrozen();
+      }, 300);
+    }, 0);
+  }
+  chartFrozenListeners.add(() => {
+    try {
+      paintChartBadges();
+    } catch {
+      /* badges are optional */
+    }
+  });
+
   function renderResults(): void {
     const q = opts.input.value.trim();
     const { filter, category } = effective();
@@ -433,6 +583,7 @@ export function initSymbolSearch(opts: {
     }
     opts.results.innerHTML = visible.map((item, i) => rowHtml(item, i, q)).join('');
     hydrateAssetIcons(opts.results);
+    scheduleChartBadges();
   }
 
   function show(query?: string, nextMode: 'chart' | 'add' = 'chart'): void {

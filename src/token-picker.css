@@ -24,3 +24,11 @@
 html.xapp[data-xapp-style="light"] .tok-pick-sheet, html[data-xapp-style="light"] .tok-pick-sheet { background: #ffffff; color: #0f172a; border-color: #e2e8f0; }
 html.xapp[data-xapp-style="light"] .tok-pick-search, html[data-xapp-style="light"] .tok-pick-search { background: #f1f5f9; border-color: #e2e8f0; }
 html.xapp[data-xapp-style="light"] .tok-pick-row, html[data-xapp-style="light"] .tok-pick-row { border-bottom-color: #e2e8f0; }
+
+.sym-label.has-warn-badges { flex-wrap: wrap; row-gap: 2px; align-items: center; }
+@media (max-width: 760px) {
+  .sym-label.has-warn-badges { flex-wrap: nowrap; align-items: flex-start; }
+  .sym-label.has-warn-badges > * { max-width: 100%; }
+  .sym-warn-badges { padding-top: 3px; }
+}
+.sym-warn-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; white-space: normal; }
