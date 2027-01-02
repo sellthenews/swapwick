@@ -17,7 +17,9 @@ export interface XahauBadge {
   unverified: boolean;
 }
 
-const INDEX_URL = 'https://xahauindex.dev/v1/tokens?per_page=250&sort=trust_count&page=1';
+// Same-origin production token list (the Worker builds it from xahauindex.dev). xahauindex.dev itself is
+// not allowed by the production Content-Security-Policy, and this list is already what the picker shows.
+const INDEX_URL = '/api/dex/xahau/pairs';
 const TICKERS_URL = 'https://data.xahau.network/v1/iou/ticker_data/all?interval=30d';
 const MAX_CANDIDATES = 38;
 const TTL_MS = 15 * 60_000;
@@ -51,10 +53,10 @@ async function getJson<T>(url: string): Promise<T | null> {
 
 async function compute(): Promise<Map<string, XahauBadge>> {
   const [indexBody, tickersBody] = await Promise.all([
-    getJson<{ data?: Array<Record<string, unknown>> }>(INDEX_URL),
+    getJson<{ tokens?: Array<Record<string, unknown>> }>(INDEX_URL),
     getJson<Array<Record<string, unknown>>>(TICKERS_URL),
   ]);
-  const indexTokens = Array.isArray(indexBody?.data) ? indexBody.data : [];
+  const indexTokens = Array.isArray(indexBody?.tokens) ? indexBody.tokens : [];
   const tickers = Array.isArray(tickersBody) ? tickersBody : [];
   if (!indexTokens.length && !tickers.length) throw new Error('xahau badge sources unavailable');
   const candidates = new Set<string>();
