@@ -59,6 +59,28 @@ export function orderPickerEntries<A extends PickerAsset>(
   return groups.flat();
 }
 
+/**
+ * Add Xahau warning badges onto existing picker rows. Rows, their order and every other
+ * field stay exactly as they were; a badge already present is never removed.
+ */
+export function mergeXahauBadges<A extends PickerAsset>(
+  entries: ReadonlyArray<PickerEntry<A>>,
+  badges: ReadonlyMap<string, { warning?: 'frozen' | 'liquidity' | 'lookalike'; unverified?: boolean }>,
+  decode: (c: string) => string,
+): PickerEntry<A>[] {
+  return entries.map((e) => {
+    if (e.native || !e.asset.issuer) return e;
+    const b = badges.get(pickerKey(e.asset, decode));
+    if (!b) return e;
+    const next = { ...e };
+    if (b.warning === 'frozen') next.frozen = true;
+    if (b.warning === 'liquidity') next.lowLiquidity = true;
+    if (b.warning === 'lookalike') next.lookalike = true;
+    if (b.unverified) next.unverified = true;
+    return next;
+  });
+}
+
 function fold(s: string): string {
   return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }

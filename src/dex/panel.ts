@@ -64,7 +64,8 @@ import { getDiscoveredXahauTokens, loadXahauPairs, xahauTokenInfo } from './xaha
 import { pinNativeFirst, isNativeCode } from './native-first';
 import { lookalikeWarning, type IssuerFlags } from './issuers';
 import { loadXrplTokenPairs } from './xrpl-tokens';
-import { filterPickerEntries, orderPickerEntries, pastedPickerAsset, type PickerEntry } from './token-picker';
+import { filterPickerEntries, orderPickerEntries, pastedPickerAsset, type PickerEntry, mergeXahauBadges } from './token-picker';
+import { loadXahauBadges } from './xahau-badges';
 import { verificationBadge, verifiedIsStablecoin, verifyToken } from './token-verification';
 import {
   getActiveProtocolXAmmPools,
@@ -3334,6 +3335,24 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     }
   }
 
+
+  /** Xahau only: badges arrive after the list is shown, so opening the picker is not delayed. */
+  function scheduleXahauBadges(st: PickState): void {
+    if (ledger !== 'xahau') return;
+    void loadXahauBadges()
+      .then((badges) => {
+        if (pickState !== st || !badges.size) return;
+        st.entries = mergeXahauBadges(st.entries, badges, decodeXrplCurrency);
+        const list = pickSheet?.querySelector<HTMLElement>('[data-pick-list]');
+        const top = list?.scrollTop ?? 0;
+        paintPickerList(false);
+        if (list) list.scrollTop = top;
+      })
+      .catch(() => {
+        /* badges are optional; the list stays as it was */
+      });
+  }
+
   async function openTokenPicker(side: PickSide): Promise<void> {
     closeTokenPicker();
     const st: PickState = { side, buying: pickBuying(side), entries: [], query: '', shown: PICK_PAGE, loading: true };
@@ -3378,6 +3397,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
     st.entries = entries;
     st.loading = false;
     paintPickerList(true);
+    scheduleXahauBadges(st);
   }
 
   async function choosePickedToken(row: HTMLButtonElement): Promise<void> {
