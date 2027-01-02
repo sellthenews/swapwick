@@ -78,7 +78,7 @@ test('Sign in Xaman: one attempt at a time; later taps are ignored instead of ca
   assert.match(panel, /if \(go\.disabled \|\| mainSignBusy \|\| signing\) return;/);
   // Busy look: disabled + aria-busy + short loading label, also after a re-render.
   assert.match(panel, /btn\.setAttribute\('aria-busy', 'true'\);/);
-  assert.equal((panel.match(/data-sign-main \$\{[^}]*mainSignBusy \? 'disabled' : ''\}\$\{mainSignBusy \? ' aria-busy="true"' : ''\}>\$\{escapeHtml\(mainSignBusy \? t\('dex\.openXaman'\) : t\('dex\.sign'\)\)/g) ?? []).length, 2);
+  assert.equal((panel.match(/data-sign-main \$\{[^}]*mainSignBusy \? 'disabled' : ''\}\$\{mainSignBusy \? ' aria-busy="true"' : ''\}>\$\{escapeHtml\(mainActionLabel\('(trade|swap)', side, code\(base\), mainSignBusy, t\)\)/g) ?? []).length, 2);
 });
 
 test('book refresh does not rebuild the Trade/Swap form after blur, while a finger is down, or while signing', () => {

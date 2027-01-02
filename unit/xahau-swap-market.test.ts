@@ -63,7 +63,7 @@ test('Swap wiring: off-chart markets load their book, stale receive is cleared, 
   assert.match(panel, /if \(poolReceipt\) \{\s*rows\.push\(line\(t\('dex\.poolReceipt'\), ''\)\);/);
   const chip = panel.slice(panel.indexOf("const chip = el.closest<HTMLButtonElement>('[data-chip]')"));
   assert.match(chip.slice(0, 700), /paintSwapQuote\(form\)/);
-  assert.match(panel, /base: offerBase, quote: offerQuote/);
+  assert.match(panel, /buildSwap\(\{\s*ledger,\s*account: addr,\s*from: fromNow,\s*to: toNow/);
 });
 
 test('Handel on Xahau pairs a picked token with XAH instead of opening TOKEN/USD', () => {

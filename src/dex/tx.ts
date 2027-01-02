@@ -190,19 +190,36 @@ export interface SwapInput {
   account: string;
   from: Asset;
   to: Asset;
-  /** Exact amount to receive. */
+  /** Amount to receive (exact without deliverMin, or upper bound when deliverMin is set). */
   receive: number;
-  /** Most you are willing to spend (estimate plus slippage). */
+  /** Most you are willing to spend. */
   sendMax: number;
+  /** Minimum amount to receive; when set, enables tfPartialPayment and sets DeliverMin. */
+  deliverMin?: number;
   paths?: unknown[];
 }
 
-/** Cross-currency swap to yourself: receive exactly `receive`, spend at most `sendMax`. */
+/** Cross-currency swap to yourself as a Payment (exact-out, or exact-in with tfPartialPayment + DeliverMin). */
 export function buildSwap(s: SwapInput): TxJson {
-  const tx = base('Payment', s.account, s.ledger);
+  if (!(s.receive > 0) || !(s.sendMax > 0)) throw new Error('Swap amounts must be greater than zero');
+  const receiveAmt = amount(s.to, s.receive, s.ledger);
+  let flags = 0;
+  let deliverMinAmt: Amount | undefined;
+  if (s.deliverMin != null && s.deliverMin > 0) {
+    const clamped = Math.min(s.deliverMin, s.receive);
+    deliverMinAmt = isNative(s.to, s.ledger) && clamped * 1_000_000 < 1 ? '1' : amount(s.to, clamped, s.ledger);
+    if (typeof receiveAmt === 'string' && typeof deliverMinAmt === 'string' && BigInt(deliverMinAmt) > BigInt(receiveAmt)) {
+      deliverMinAmt = receiveAmt;
+    } else if (typeof receiveAmt === 'object' && typeof deliverMinAmt === 'object' && Number(deliverMinAmt.value) > Number(receiveAmt.value)) {
+      deliverMinAmt = receiveAmt;
+    }
+    flags |= PAYMENT_FLAGS.partialPayment;
+  }
+  const tx = base('Payment', s.account, s.ledger, flags);
   tx.Destination = s.account;
-  tx.Amount = amount(s.to, s.receive, s.ledger);
+  tx.Amount = receiveAmt;
   tx.SendMax = amount(s.from, s.sendMax, s.ledger);
+  if (deliverMinAmt !== undefined) tx.DeliverMin = deliverMinAmt;
   if (s.paths && s.paths.length) tx.Paths = s.paths;
   return tx;
 }

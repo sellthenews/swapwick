@@ -26,6 +26,7 @@ import {
   buildAmmWithdraw,
   buildCancel,
   buildOffer,
+  buildSwap,
   buildTrustSet,
   limitOrderAmounts,
   explorerAccountUrl,
@@ -52,7 +53,7 @@ import {
   parseSlippageInput,
   slippageWarning,
 } from './slippage';
-import { priceImpactPct, protectivePrice, swapOffer, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
+import { mainActionLabel, priceImpactPct, protectivePrice, swapPreviewLines, xrpscanTxUrl, type SwapOrderType } from './swap-exec';
 import { AMM_LP_CURRENCY_RE, accountAmmLpLines, formatLpShare, lpPoolFromAmmInfo, lpPoolPairId, lpSharePct, type LpPoolInfo, type PoolAsset } from './account-amm-pools';
 import { rememberLpTokenLabel } from './lp-label';
 import { clearWatchedAddresses } from './account-scope';
@@ -906,7 +907,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       } else {
         btn.removeAttribute('aria-busy');
         // Back to the normal label right away; a full repaint (when allowed) restores the exact enabled state.
-        btn.textContent = t('dex.sign');
+        const kind: 'trade' | 'swap' = btn.closest<HTMLFormElement>('form')?.dataset.dexForm === 'trade' ? 'trade' : 'swap';
+        btn.textContent = mainActionLabel(kind, side, code(base), false, t);
         if (!signing) btn.disabled = false;
       }
     });
@@ -1264,7 +1266,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
         ${priceCard}
       </div>
       <div class="trade-sum" data-trade-sum></div>
-      <button type="button" class="dex-sign-main" data-sign-main ${signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
+      <button type="button" class="dex-sign-main" data-sign-main ${signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainActionLabel('trade', side, code(base), mainSignBusy, t))}</button>
       ${custodyNote()}
       ${previewHtml()}
     </form>`;
@@ -1423,7 +1425,7 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       <div class="trade-sum swap-sum-card" data-swap-sum>
         <div data-dex-fees></div>
       </div>
-      <button type="button" class="dex-sign-main" data-sign-main ${swapRiskBlocked() || signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainSignBusy ? t('dex.openXaman') : t('dex.sign'))}</button>
+      <button type="button" class="dex-sign-main" data-sign-main ${swapRiskBlocked() || signing || mainSignBusy ? 'disabled' : ''}${mainSignBusy ? ' aria-busy="true"' : ''}>${escapeHtml(mainActionLabel('swap', side, code(base), mainSignBusy, t))}</button>
       ${custodyNote()}
       ${previewHtml()}
     </form>`;
@@ -4045,12 +4047,10 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       const offerBook = swapMarketBook(swapM);
       if (!(unit != null && unit > 0)) return false;
       const offerSide: 'buy' | 'sell' = payingBase ? 'sell' : 'buy';
-      const implied = pay > 0 && receive > 0 ? (payingBase ? receive / pay : pay / receive) : unit;
       // Buy: size the offer from the quote amount paid, so a better AMM quote never raises the max spend.
       const size = payingBase ? (pay > 0 ? pay : receive / unit) : pay > 0 ? pay / unit : receive > 0 ? receive : pay / unit;
       if (!(size > 0)) return false;
       try {
-        const price = protectivePrice(offerSide, unit, slip, swapOrder, swapOrder === 'limit' ? implied : undefined);
         const fill = offerBook ? estimateFill(offerBook, offerSide, size) : null;
         const depthSwap = hybridOut(fromNow, toNow, pay);
         const impact = depthSwap && depthSwap.outPerIn > 0
@@ -4058,7 +4058,21 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
           : priceImpactPct(unit, fill?.avgPrice && fill.avgPrice > 0 ? fill.avgPrice : unit);
         const gotNow = receive > 0 ? receive : payingBase ? pay * unit : unit > 0 ? pay / unit : NaN;
         const expected = unit;
-        const tx = swapOffer({ ledger, account: addr, side: offerSide, base: offerBase, quote: offerQuote, size, price, type: swapOrder });
+        const payAmt = pay > 0 ? pay : payingBase ? size : size * unit;
+        const minOut = minimumReceived(gotNow, slip * 100);
+        const swapPaths = ledger === 'xrpl' && !isNative(fromNow, ledger) && !isNative(toNow, ledger)
+          ? [[{ currency: 'XRP' }]]
+          : undefined;
+        const tx = buildSwap({
+          ledger,
+          account: addr,
+          from: fromNow,
+          to: toNow,
+          receive: gotNow,
+          sendMax: payAmt,
+          deliverMin: minOut > 0 ? minOut : undefined,
+          paths: swapPaths,
+        });
         setPreview(
           tx,
           swapPreviewLines({
@@ -4350,8 +4364,9 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
       refreshAfterSign();
       if (gen !== signGen) return;
       signNote = signedNote(res.txid);
-      const watchTab: 'swap' | 'trade' | null = pending.tx.TransactionType !== 'OfferCreate' ? null
-        : tab === 'swap' ? 'swap'
+      const watchTab: 'swap' | 'trade' | null =
+        pending.tx.TransactionType === 'Payment' && tab === 'swap' ? 'swap'
+        : pending.tx.TransactionType !== 'OfferCreate' ? null
         : tab === 'trade' && orderType === 'market' ? 'trade' : null;
       const usedSlip = watchTab ? swapSlipPct(body.querySelector<HTMLFormElement>(`[data-dex-form="${watchTab}"]`)) : NaN;
       preview = null;
@@ -4433,7 +4448,8 @@ export function initDexPanel(root: HTMLElement, opts: { onNetwork: (ledger: Ledg
             if (tx.Account !== addr) continue;
             const date = Number(tx.date);
             if (Number.isFinite(date) && date < sinceRipple) return;
-            if (tx.TransactionType !== 'OfferCreate') continue;
+            const expectedType = forTab === 'swap' ? 'Payment' : 'OfferCreate';
+            if (tx.TransactionType !== expectedType) continue;
             const code = item.meta?.TransactionResult;
             if (code) report(code);
             return;

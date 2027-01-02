@@ -70,3 +70,16 @@ export function swapPreviewLines(lines: {
 export function xrpscanTxUrl(hash: string): string {
   return `https://xrpscan.com/tx/${hash}`;
 }
+
+/** Main action button label on Trade ("Buy <BASE>" / "Sell <BASE>") and Swap ("Swap"). */
+export function mainActionLabel(
+  kind: 'trade' | 'swap',
+  side: 'buy' | 'sell',
+  baseCode: string,
+  busy: boolean,
+  tr: (key: 'dex.openXaman' | 'dex.buy' | 'dex.sell' | 'dex.tabSwap') => string,
+): string {
+  if (busy) return tr('dex.openXaman');
+  if (kind === 'trade') return `${tr(side === 'buy' ? 'dex.buy' : 'dex.sell')} ${baseCode}`;
+  return tr('dex.tabSwap');
+}
